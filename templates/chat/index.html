@@ -269,10 +269,32 @@ button{cursor:pointer;border:none;background:none;color:inherit}
 .admin-grid button.full{grid-column:1/-1}
 
 .admin-fab{position:fixed;left:20px;bottom:20px;z-index:40;width:48px;height:48px;border-radius:50%;
-  background:linear-gradient(135deg,var(--accent),#7a19c9);color:#fff;font-size:20px;
-  box-shadow:0 0 30px rgba(176,38,255,.6);display:none;align-items:center;justify-content:center}
+  display:none;align-items:center;justify-content:center;font-size:20px;cursor:pointer;
+  background:linear-gradient(135deg,var(--accent),#7a19c9);color:#fff;
+  box-shadow:0 0 30px rgba(176,38,255,.6)}
 .admin-fab.show{display:flex}
 .admin-fab:active{transform:scale(.94)}
+
+/* 🛰 PANEL — full control room, embedded inside the chat */
+.panel-fab{position:fixed;left:20px;bottom:78px;z-index:40;width:48px;height:48px;border-radius:50%;
+  display:none;align-items:center;justify-content:center;font-size:19px;cursor:pointer;
+  background:linear-gradient(135deg,rgba(120,80,220,.35),rgba(30,40,70,.9));
+  border:1px solid rgba(167,139,250,.5);color:#c4b5fd;
+  box-shadow:0 0 18px rgba(167,139,250,.25);backdrop-filter:blur(6px);transition:transform .15s}
+.panel-fab.show{display:flex}
+.panel-fab:active{transform:scale(.94)}
+
+#panel-overlay{position:fixed;inset:0;z-index:200;display:none;background:rgba(3,4,8,.72);
+  backdrop-filter:blur(10px)}
+#panel-overlay.open{display:block;animation:panelIn .25s ease}
+@keyframes panelIn{from{opacity:0}to{opacity:1}}
+.panel-shell{position:absolute;inset:14px;border-radius:16px;overflow:hidden;
+  border:1px solid rgba(167,139,250,.35);box-shadow:0 0 70px rgba(167,139,250,.18);
+  background:#05070c}
+.panel-shell iframe{width:100%;height:100%;border:none}
+.panel-close{position:absolute;top:6px;left:10px;z-index:2;width:34px;height:34px;border-radius:50%;
+  border:1px solid rgba(255,93,93,.45);background:rgba(40,10,14,.9);color:#ff8a8a;
+  font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 
 .monitor-fab{position:fixed;right:20px;bottom:20px;z-index:60;width:52px;height:52px;border-radius:50%;
   background:linear-gradient(135deg,#00e5ff,#0077ff);color:#001018;font-size:22px;font-weight:900;
@@ -458,6 +480,9 @@ button{cursor:pointer;border:none;background:none;color:inherit}
   .m-ip{width:90px;font-size:9px}
   .m-time{width:48px;font-size:9px}
 }
+  @media (max-width:640px){
+    #panel-overlay .panel-shell{inset:8px}
+  }
 </style>
 </head>
 <body>
@@ -568,6 +593,15 @@ button{cursor:pointer;border:none;background:none;color:inherit}
     <button onclick="toggleStickers()">✕</button>
   </div>
   <div class="sticker-grid" id="sticker-grid"></div>
+</div>
+
+<!-- 🛰 PANEL — the full control room, opened inside the chat -->
+<button class="panel-fab" id="panel-fab" onclick="togglePanel(true)" title="Ghost Panel">🛰</button>
+<div id="panel-overlay">
+  <div class="panel-shell">
+    <button class="panel-close" onclick="togglePanel(false)">✕</button>
+    <iframe id="panel-frame" src="about:blank"></iframe>
+  </div>
 </div>
 
 <button class="admin-fab" id="admin-fab" onclick="toggleAdmin()">⚙</button>
@@ -789,6 +823,7 @@ function enterChat(){
   $('login').style.display = 'none';
   $('chat').classList.add('active');
   applyMe();
+  if(me.admin || me.can_post || me.can_manage) $('panel-fab').classList.add('show');
   if(me.admin) $('admin-fab').classList.add('show');
   if(me.can_monitor){
     $('monitor-fab').classList.add('show');
@@ -822,6 +857,14 @@ function setAvatarEl(el, url, display, color){
   } else {
     el.textContent = (display || '?').charAt(0).toUpperCase();
   }
+}
+
+// ================= 🛰 PANEL =================
+function togglePanel(open){
+  const overlay = $('panel-overlay');
+  overlay.classList.toggle('open', open);
+  $('panel-frame').src = open ? '/panel' : 'about:blank';
+  if(open) $('admin-panel').classList.remove('open');
 }
 
 // ================= MONITOR 👁 =================
