@@ -1,3 +1,0 @@
-fastapi[standard]>=0.100
-uvicorn[standard]>=0.20
-httpx

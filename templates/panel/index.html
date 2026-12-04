@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ghost Union — Panel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;600;800&family=Orbitron:wght@500;700;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:#05070c; --surface:#0f1420; --surface-2:#141b2b; --border:#1b2333;
+    --text:#e9eef8; --dim:#8b94a7; --accent:#a78bfa; --accent-2:#22d3ee;
+    --gold:#fbbf24; --red:#ff5d5d; --green:#34d399; --radius:14px;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body {
+    background:var(--bg); color:var(--text); font-family:Vazirmatn,Tahoma,sans-serif;
+    min-height:100vh;
+  }
+  body::before {
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
+    background:
+      radial-gradient(700px 340px at 85% -5%, rgba(167,139,250,.16), transparent),
+      radial-gradient(560px 300px at 10% 110%, rgba(34,211,238,.10), transparent);
+    animation:aurora 14s ease-in-out infinite alternate;
+  }
+  body::after {
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:0; opacity:.5;
+    background-image:
+      linear-gradient(rgba(167,139,250,.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(167,139,250,.045) 1px, transparent 1px);
+    background-size:44px 44px;
+    mask-image:radial-gradient(ellipse 90% 70% at 50% 0%, #000 40%, transparent 100%);
+    -webkit-mask-image:radial-gradient(ellipse 90% 70% at 50% 0%, #000 40%, transparent 100%);
+  }
+  @keyframes aurora {
+    from { filter:hue-rotate(0deg); }
+    to   { filter:hue-rotate(28deg); }
+  }
+  .mono { font-family:'JetBrains Mono',monospace; }
+
+  /* ── Login ──────────────────────────────────────────────────── */
+  .login-wrap {
+    position:relative; z-index:1; min-height:100vh; display:flex;
+    align-items:center; justify-content:center; padding:20px;
+  }
+  .login-card {
+    width:100%; max-width:400px; background:linear-gradient(160deg,var(--surface),#0a0e18);
+    border:1px solid var(--border); border-radius:var(--radius); padding:36px 30px;
+    box-shadow:0 0 60px rgba(167,139,250,.10); position:relative; overflow:hidden;
+    animation:rise .5s ease both;
+  }
+  .login-card::before {
+    content:""; position:absolute; top:0; left:0; right:0; height:2px;
+    background:linear-gradient(90deg, transparent, var(--accent), var(--accent-2), transparent);
+    background-size:200% 100%; animation:sheen 3s linear infinite;
+  }
+  .login-card::after {
+    content:"👻"; position:absolute; bottom:-18px; left:-10px; font-size:110px; opacity:.05;
+    transform:rotate(-12deg); pointer-events:none;
+  }
+  .login-card h1 {
+    font-family:Orbitron; font-size:22px; text-align:center; letter-spacing:3px;
+    background:linear-gradient(90deg,var(--accent),var(--accent-2),var(--accent));
+    background-size:200% auto; -webkit-background-clip:text; background-clip:text; color:transparent;
+    animation:flow 4s linear infinite;
+  }
+  .login-sub { text-align:center; color:var(--dim); font-size:12px; margin:8px 0 24px; }
+  @keyframes flow { to { background-position:200% center; } }
+  @keyframes sheen { to { background-position:-200% 0; } }
+  @keyframes rise { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:none; } }
+
+  /* ── Forms ──────────────────────────────────────────────────── */
+  label { display:block; font-size:12px; color:var(--dim); margin:12px 0 4px; font-weight:600; }
+  .hint { font-size:11px; color:#6b7488; margin-top:3px; line-height:1.7; }
+  input, textarea, select {
+    width:100%; background:#0a0e17; border:1px solid var(--border); border-radius:10px;
+    color:var(--text); padding:9px 12px; font-size:14px; font-family:inherit;
+    transition:border .15s, box-shadow .15s;
+  }
+  input:focus, textarea:focus, select:focus {
+    outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(167,139,250,.15);
+  }
+  textarea { min-height:260px; direction:ltr; text-align:left; font-family:'JetBrains Mono',monospace; font-size:12.5px; line-height:1.7; }
+  button {
+    background:linear-gradient(135deg,var(--accent),#8b5cf6); border:none; color:#0a0612;
+    padding:9px 20px; border-radius:10px; font-weight:800; cursor:pointer;
+    margin-top:14px; font-family:inherit; font-size:13px;
+    transition:filter .15s, box-shadow .15s, transform .1s;
+  }
+  button:hover { filter:brightness(1.12); box-shadow:0 0 20px rgba(167,139,250,.35); }
+  button:active { transform:scale(.97); }
+  button.gray { background:var(--surface-2); color:var(--text); border:1px solid var(--border); }
+  button.danger { background:linear-gradient(135deg,#7f1d1d,var(--red)); color:#fff; }
+
+  .msg { margin-top:10px; font-size:13px; }
+  .err { color:var(--red); }
+  .ok  { color:var(--green); }
+  .hidden { display:none !important; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:0 14px; }
+  .grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:0 14px; }
+  @media (max-width:640px) { .grid2, .grid3 { grid-template-columns:1fr; } }
+
+  /* ── App shell ──────────────────────────────────────────────── */
+  .topbar {
+    position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:16px;
+    padding:12px 22px; background:rgba(5,7,12,.85); backdrop-filter:blur(12px);
+    border-bottom:1px solid var(--border);
+  }
+  .topbar::after {
+    content:""; position:absolute; bottom:-1px; left:0; right:0; height:1px;
+    background:linear-gradient(90deg, var(--accent), var(--accent-2), transparent 70%);
+    opacity:.5;
+  }
+  .logo { font-family:Orbitron; font-weight:900; font-size:16px; letter-spacing:2px;
+    background:linear-gradient(90deg,var(--accent),var(--accent-2));
+    -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .tabs { display:flex; gap:4px; flex:1; flex-wrap:wrap; }
+  .tab {
+    padding:7px 16px; border-radius:10px; cursor:pointer; font-size:13px; color:var(--dim);
+    border:1px solid transparent; user-select:none;
+  }
+  .tab:hover { color:var(--text); }
+  .tab.active {
+    color:var(--accent); border-color:rgba(167,139,250,.45); background:var(--surface);
+    font-weight:700; box-shadow:0 0 14px rgba(167,139,250,.18), inset 0 0 12px rgba(167,139,250,.06);
+  }
+  .badge-user { display:flex; align-items:center; gap:8px; font-size:13px; }
+  .badge-user img { width:30px; height:30px; border-radius:50%; object-fit:cover; border:2px solid var(--border); }
+  .badge-rank { font-size:11px; color:var(--dim); }
+
+  .page { position:relative; z-index:1; max-width:1000px; margin:0 auto; padding:24px 20px 60px; }
+  .card {
+    background:linear-gradient(170deg,var(--surface),#0b101c);
+    border:1px solid var(--border); border-radius:var(--radius); padding:22px; margin-bottom:18px;
+    position:relative; overflow:hidden; transition:border-color .2s, transform .2s, box-shadow .2s;
+    animation:rise .45s ease both;
+  }
+  .card::before {
+    content:""; position:absolute; top:0; left:0; right:0; height:1px;
+    background:linear-gradient(90deg, transparent, rgba(167,139,250,.5), transparent);
+    opacity:0; transition:opacity .25s;
+  }
+  .card:hover {
+    border-color:rgba(167,139,250,.35); transform:translateY(-2px);
+    box-shadow:0 10px 40px rgba(0,0,0,.4), 0 0 24px rgba(167,139,250,.07);
+  }
+  .card:hover::before { opacity:1; }
+  .card-title { display:flex; align-items:center; gap:10px; margin-bottom:6px; font-size:15px; font-weight:800; }
+  .card-title::before { content:""; width:4px; height:18px; border-radius:2px;
+    background:linear-gradient(180deg,var(--accent),var(--accent-2)); }
+  .card-desc { color:var(--dim); font-size:12px; margin-bottom:8px; line-height:1.9; }
+
+  /* ── Rows / lists ───────────────────────────────────────────── */
+  .row-item {
+    display:flex; justify-content:space-between; align-items:center; gap:12px;
+    border-bottom:1px solid var(--border); padding:12px 4px; transition:background .15s;
+  }
+  .row-item:hover { background:rgba(167,139,250,.035); }
+  .row-item:last-child { border-bottom:none; }
+  .row-title { font-size:14px; font-weight:600; }
+  .row-meta { color:var(--dim); font-size:12px; margin-top:3px; }
+  .row-actions { display:flex; gap:6px; }
+  .row-actions button { margin-top:0; padding:5px 12px; font-size:12px; }
+  .pill {
+    display:inline-block; padding:1px 9px; border-radius:999px; font-size:10.5px;
+    border:1px solid var(--border); background:var(--surface-2); color:var(--dim); margin-inline-start:4px;
+  }
+  .pill.on { color:var(--gold); border-color:rgba(251,191,36,.4); background:rgba(251,191,36,.08); }
+
+  /* ── Chat tab ───────────────────────────────────────────────── */
+  .chat-frame {
+    width:100%; height:calc(100vh - 140px); border:1px solid var(--border);
+    border-radius:var(--radius); background:#05070c;
+  }
+  .empty { color:var(--dim); font-size:13px; padding:10px 0; }
+</style>
+</head>
+<body>
+
+<!-- ══ Login ════════════════════════════════════════════════════ -->
+<div class="login-wrap" id="login-view">
+  <div class="login-card">
+    <h1>𝐆𝐇𝐎𝐒𝐓 𝐔𝐍𝐈𝐎𝐍</h1>
+    <div class="login-sub">Control Panel · Silent. Precise. Unified.</div>
+    <label>Username</label>
+    <input id="username" placeholder="no.python" autocomplete="off">
+    <label>Password</label>
+    <input id="password" type="password" autocomplete="off">
+    <button style="width:100%" onclick="login()">ورود به پنل</button>
+    <div class="msg" id="login-msg"></div>
+  </div>
+</div>
+
+<!-- ══ App ══════════════════════════════════════════════════════ -->
+<div id="app" class="hidden">
+
+  <div class="topbar">
+    <div class="logo">GHOST·PANEL</div>
+    <div class="tabs" id="tabs">
+      <div class="tab active" data-tab="chat">💬 چت</div>
+      <div class="tab hidden" data-tab="posts">✍️ پست‌ها</div>
+      <div class="tab hidden" data-tab="accounts">👤 اکانت‌ها</div>
+      <div class="tab hidden" data-tab="rooms">🛰 گروه‌ها</div>
+    </div>
+    <div class="badge-user">
+      <img id="me-avatar" src="">
+      <div>
+        <div id="me-name" style="font-weight:700"></div>
+        <div class="badge-rank" id="me-rank"></div>
+      </div>
+    </div>
+    <button class="gray" style="margin-top:0" onclick="logout()">خروج</button>
+  </div>
+
+  <div class="page">
+
+    <!-- ── Chat ─────────────────────────────────────────────── -->
+    <div id="tab-chat">
+      <div class="card">
+        <div class="card-title">چت گوست</div>
+        <div class="card-desc">چت کامل گروه، داخل خود پنل. همانی که اعضا در «/chat» می‌بینند، با تمام اتاق‌ها، لایه‌ها و دایرکت‌ها.</div>
+        <iframe class="chat-frame" id="chat-iframe" src="/chat"></iframe>
+      </div>
+    </div>
+
+    <!-- ── Posts ────────────────────────────────────────────── -->
+    <div id="tab-posts" class="hidden">
+
+      <div class="card">
+        <div class="card-title" id="post-form-title">پست جدید</div>
+        <div class="card-desc">
+          نویسنده‌ی پست به‌صورت خودکار از اکانتِ لاگین‌شده ثبت می‌شود — دستی وارد نمی‌شود.
+          محتوا با Markdown نوشته می‌شود: <span class="mono">## عنوان</span> ، <span class="mono">**پررنگ**</span> ، <span class="mono">![عکس](آدرس)</span> ، <span class="mono">&gt; نقل‌قول</span>
+        </div>
+        <div class="grid2">
+          <div>
+            <label>Slug</label>
+            <input id="f-slug" placeholder="operation-kusuf">
+            <div class="hint">شناسه‌ی انگلیسیِ یکتا، همان آدرس پست: /post/&lt;slug&gt;. بعد از ساخت قابل تغییر نیست.</div>
+          </div>
+          <div>
+            <label>تاریخ (ISO)</label>
+            <input id="f-date" placeholder="خالی = همین لحظه">
+            <div class="hint">فرمت: 2026-12-04T11:00:00Z — اگر خالی بگذاری، زمان انتشارِ همین لحظه ثبت می‌شود.</div>
+          </div>
+        </div>
+        <label>عنوان</label>
+        <input id="f-title" placeholder="عملیات کسوف آغاز شد">
+        <div class="hint">تیتر اصلی پست؛ در فهرست سایت و صفحه‌ی پست نمایش داده می‌شود.</div>
+        <label>خلاصه (Excerpt)</label>
+        <input id="f-excerpt">
+        <div class="hint">دو خط اولِ کارت پست در صفحه‌ی اصلی. خالی بگذاری تا از ابتدای متن ساخته شود.</div>
+        <label>کاور (آدرس عکس)</label>
+        <input id="f-cover" placeholder="https://cdn.imgurl.ir/uploads/....jpg">
+        <div class="hint">عکس بالای پست. اگر خالی باشد، گرادیان رنگیِ اختصاصیِ همان پست ساخته می‌شود.</div>
+        <div class="grid3">
+          <div>
+            <label>تیم</label>
+            <select id="f-team">
+              <option value="">—</option>
+              <option>RED</option><option>BLUE</option><option>GREEN</option>
+              <option>GRAY</option><option>YELLOW</option>
+            </select>
+            <div class="hint">رنگ و برچسب نویسنده در صفحه‌ی پست.</div>
+          </div>
+          <div>
+            <label>رنک (متن)</label>
+            <input id="f-rank" placeholder="Chaos Sovereign">
+            <div class="hint">لقب نمایشی کنار نام نویسنده.</div>
+          </div>
+          <div>
+            <label>Featured</label>
+            <select id="f-featured"><option value="0">خیر</option><option value="1">بله</option></select>
+            <div class="hint">پست‌های ویژه در بخش برجسته‌ی صفحه‌ی اصلی می‌روند.</div>
+          </div>
+        </div>
+        <label>تگ‌ها (با کاما جدا کنید)</label>
+        <input id="f-tags" placeholder="ghost-union, operation-kusuf, official-statement">
+        <div class="hint">تگ‌ها در فیلتر و «پست‌های مرتبط» استفاده می‌شوند.</div>
+        <label>محتوا (Markdown)</label>
+        <textarea id="f-content"></textarea>
+        <button onclick="savePost()">💾 ذخیره پست</button>
+        <button class="gray" onclick="resetPostForm()">فرم خالی</button>
+        <div class="msg" id="post-msg"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">پست‌های منتشرشده</div>
+        <div class="card-desc">ویرایش = فرم بالا پر می‌شود (ادمین همه را، نویسنده فقط پستِ خودش را می‌تواند ویرایش یا حذف کند).</div>
+        <div id="post-list"><div class="empty">بارگذاری…</div></div>
+      </div>
+    </div>
+
+    <!-- ── Accounts ─────────────────────────────────────────── -->
+    <div id="tab-accounts" class="hidden">
+
+      <div class="card">
+        <div class="card-title" id="user-form-title">ساخت اکانت</div>
+        <div class="card-desc">
+          هر فیلد، سطح دسترسی دقیق اکانت را تعیین می‌کند. مدیرِ تفویضی فقط اکانت با رنکِ پایین‌تر از خودش را می‌سازد و نمی‌تواند به کسی «ادمین» یا «مدیریت» بدهد.
+        </div>
+        <div class="grid2">
+          <div>
+            <label>Username</label>
+            <input id="u-username" placeholder="ghost_operator" maxlength="20">
+            <div class="hint">نام کاربری ورود — انگلیسی، حداکثر ۲۰ کاراکتر، یکتا. بعد از ساخت تغییر نمی‌کند.</div>
+          </div>
+          <div>
+            <label>رمز عبور</label>
+            <input id="u-password" type="text">
+            <div class="hint">در حالت ویرایش: خالی بگذاری تا رمز قبلی حفظ شود.</div>
+          </div>
+        </div>
+        <div class="grid2">
+          <div>
+            <label>نام نمایشی</label>
+            <input id="u-display" placeholder="خالی = همان username">
+            <div class="hint">نامی که در چت و پست‌ها دیده می‌شود (خود کاربر هم می‌تواند بعداً عوضش کند).</div>
+          </div>
+          <div>
+            <label>تیم</label>
+            <select id="u-team">
+              <option value="">بدون تیم</option>
+              <option>RED</option><option>BLUE</option><option>GREEN</option>
+              <option>GRAY</option><option>YELLOW</option>
+            </select>
+            <div class="hint">رنگ اکانت + دسترسی به اتاق تیمی همان تیم.</div>
+          </div>
+        </div>
+        <div class="grid2">
+          <div>
+            <label>رنک (۱ تا ۸)</label>
+            <input id="u-rank" type="number" min="1" max="8" value="1">
+            <div class="hint">سلسله‌مراتب: ۱ پایین‌ترین … ۸ بالاترین. هرکس فقط اکانت با رنکِ پایین‌تر از خودش را می‌تواند مدیریت کند.</div>
+          </div>
+          <div>
+            <label>Trust (۰ تا ۴)</label>
+            <input id="u-trust" type="number" min="0" max="4" value="0">
+            <div class="hint">
+              ۰ = فقط اتاق Negotiation · ۱ به بالا = General و لایه‌های ۱ تا همین سطح.
+              مثلاً Trust 3 یعنی لایه‌های ۱، ۲ و ۳ باز است. اعضای تیم به‌طور خودکار سطح ۴ هستند.
+            </div>
+          </div>
+        </div>
+        <div class="grid3">
+          <div>
+            <label>ادمین</label>
+            <select id="u-admin"><option value="0">خیر</option><option value="1">بله</option></select>
+            <div class="hint">دسترسی کامل: مدیریت گروه‌ها، مودریشن چت، مانیتور. فقط ریشه می‌دهد.</div>
+          </div>
+          <div>
+            <label>دسترسی پست (can_post)</label>
+            <select id="u-canpost"><option value="0">خیر</option><option value="1">بله</option></select>
+            <div class="hint">می‌تواند پست بسازد و پستِ خودش را ویرایش/حذف کند.</div>
+          </div>
+          <div>
+            <label>دسترسی مدیریت (can_manage)</label>
+            <select id="u-canmanage"><option value="0">خیر</option><option value="1">بله</option></select>
+            <div class="hint">می‌تواند اکانت با رنکِ پایین‌تر بسازد/ویرایش کند — بدون اجازه‌ی دادن ادمین/مدیریت.</div>
+          </div>
+          <div>
+            <label>ساخت گروه و کانال (can_create_group)</label>
+            <select id="u-cancreate"><option value="1">بله</option><option value="0">خیر</option></select>
+            <div class="hint">می‌تواند در چت، گروه و کانال شخصی بسازد، ادمین تعیین کند و لینک عمومی بگیرد. پیش‌فرض: بله.</div>
+          </div>
+        </div>
+        <button onclick="saveUser()">💾 ذخیره اکانت</button>
+        <button class="gray" onclick="resetUserForm()">فرم خالی</button>
+        <div class="msg" id="user-msg"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">اکانت‌های موجود</div>
+        <div id="user-list"><div class="empty">بارگذاری…</div></div>
+      </div>
+    </div>
+
+    <!-- ── Rooms ────────────────────────────────────────────── -->
+    <div id="tab-rooms" class="hidden">
+
+      <div class="card">
+        <div class="card-title">ساخت گروه / اتاق</div>
+        <div class="card-desc">
+          اتاق بلافاصله بعد از ساخت برای همه (با توجه به دسترسی‌شان) در چت ظاهر می‌شود — بدون ری‌استارت.
+        </div>
+        <div class="grid2">
+          <div>
+            <label>شناسه (ID)</label>
+            <input id="r-id" placeholder="ops-room">
+            <div class="hint">فقط حروف کوچک انگلیسی، عدد و خط تیره — یکتا و غیرقابل تغییر.</div>
+          </div>
+          <div>
+            <label>نام</label>
+            <input id="r-name" placeholder="Operations Room">
+            <div class="hint">نامی که در لیست اتاق‌های چت نمایش داده می‌شود.</div>
+          </div>
+        </div>
+        <label>توضیح</label>
+        <input id="r-desc" placeholder="هماهنگی عملیات‌ها">
+        <div class="hint">زیرنویس کوچک زیر نام اتاق.</div>
+        <label>عکس اتاق (اختیاری)</label>
+        <input id="r-image" placeholder="https://cdn.imgurl.ir/uploads/....png">
+        <div class="hint">آیکون/بنر اتاق در سایدبار چت.</div>
+        <div class="grid2">
+          <div>
+            <label>نوع اتاق</label>
+            <select id="r-type" onchange="roomTypeChanged()">
+              <option value="public">public — عمومی</option>
+              <option value="account">account — اکانت‌دارها</option>
+              <option value="announcement">announcement — اطلاعیه</option>
+              <option value="team">team — تیمی</option>
+              <option value="layer">layer — لایه امنیتی</option>
+            </select>
+            <div class="hint" id="r-type-hint">همه وارد می‌شوند — حتی بدون Trust.</div>
+          </div>
+          <div>
+            <label>دسته</label>
+            <select id="r-category">
+              <option value="group">group — گروه</option>
+              <option value="channel">channel — کانال</option>
+            </select>
+            <div class="hint">فقط نمایش: گروه یا کانال، در سایدبار.</div>
+          </div>
+        </div>
+        <div class="grid2">
+          <div id="r-team-box" class="hidden">
+            <label>تیم</label>
+            <select id="r-team">
+              <option>RED</option><option>BLUE</option><option>GREEN</option>
+              <option>GRAY</option><option>YELLOW</option>
+            </select>
+            <div class="hint">فقط اعضای همین تیم + ادمین‌ها وارد می‌شوند.</div>
+          </div>
+          <div id="r-level-box" class="hidden">
+            <label>سطح لایه (۱ تا ۴)</label>
+            <input id="r-level" type="number" min="1" max="4" value="1">
+            <div class="hint">کاربر با Trust 3 می‌تواند لایه‌های ۱ تا ۳ را ببیند؛ لایه ۴ فقط اعضای تیم.</div>
+          </div>
+          <div>
+            <label>ترتیب نمایش (Sort)</label>
+            <input id="r-sort" type="number" value="100">
+            <div class="hint">عدد کوچک‌تر = بالاتر در لیست اتاق‌ها.</div>
+          </div>
+        </div>
+        <button onclick="createRoom()">🛰 ساخت اتاق</button>
+        <div class="msg" id="room-msg"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">اتاق‌های موجود</div>
+        <div class="card-desc">حذف اتاق، تاریخچه‌ی پیام‌های آن را هم پاک می‌کند.</div>
+        <div id="room-list"><div class="empty">بارگذاری…</div></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+let token = localStorage.getItem("ghost_token") || "";
+let me = null;              // verified user payload
+let editingUser = null;     // username being edited, or null = create mode
+let editingPost = null;     // slug being edited, or null = create mode
+
+// ── API helper ─────────────────────────────────────────────────
+async function api(path, body, method = "POST") {
+  const res = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return res.json();
+}
+
+function show(id, on) { document.getElementById(id).classList.toggle("hidden", !on); }
+function val(id) { return document.getElementById(id).value; }
+function setVal(id, v) { document.getElementById(id).value = v || ""; }
+function msg(id, text, ok) {
+  const el = document.getElementById(id);
+  el.textContent = text;
+  el.className = "msg " + (ok ? "ok" : "err");
+}
+
+// ── Auth ───────────────────────────────────────────────────────
+async function login() {
+  const data = await api("/api/login", {
+    username: val("username").trim(),
+    password: val("password"),
+  });
+  if (!data.ok) { msg("login-msg", data.error || "خطا", false); return; }
+  token = data.token;
+  localStorage.setItem("ghost_token", token);
+  enterApp();
+}
+
+async function logout() {
+  await api("/api/logout", { token });
+  token = "";
+  localStorage.removeItem("ghost_token");
+  location.reload();
+}
+
+async function enterApp() {
+  const check = await api("/api/verify", { token });
+  if (!check.ok || !(check.admin || check.can_post || check.can_manage)) {
+    msg("login-msg", "به پنل دسترسی ندارید", false);
+    return;
+  }
+  me = check;
+  show("login-view", false);
+  show("app", true);
+
+  document.getElementById("me-avatar").src = check.avatar || "";
+  document.getElementById("me-name").textContent = check.display || check.username;
+  document.getElementById("me-name").style.color = check.color;
+  document.getElementById("me-rank").textContent = check.rank;
+
+  // Tabs follow the exact permissions of this account.
+  showTab("chat");
+  document.querySelector('[data-tab="posts"]').classList.toggle("hidden", !check.can_post);
+  document.querySelector('[data-tab="accounts"]').classList.toggle("hidden", !check.can_manage);
+  document.querySelector('[data-tab="rooms"]').classList.toggle("hidden", !check.admin);
+
+  loadPosts();
+  loadUsers();
+  if (check.admin) loadRooms();
+}
+
+// ── Tabs ───────────────────────────────────────────────────────
+document.querySelectorAll(".tab").forEach(tab => {
+  tab.addEventListener("click", () => showTab(tab.dataset.tab));
+});
+function showTab(name) {
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === name));
+  ["chat", "posts", "accounts", "rooms"].forEach(n => show("tab-" + n, n === name));
+}
+
+// ══ Posts ══════════════════════════════════════════════════════
+async function loadPosts() {
+  const data = await api("/api/admin/posts", { token });
+  const list = document.getElementById("post-list");
+  list.innerHTML = "";
+  const posts = data.posts || [];
+  if (!posts.length) { list.innerHTML = '<div class="empty">هنوز پستی نیست.</div>'; return; }
+  posts.forEach(p => {
+    const row = document.createElement("div");
+    row.className = "row-item";
+    const meta = document.createElement("div");
+    meta.innerHTML =
+      '<div class="row-title">' + p.title + (p.featured ? '<span class="pill on">featured</span>' : "") + "</div>" +
+      '<div class="row-meta mono">' + p.slug + " · " + p.author + " · " + (p.views || 0) + " views</div>";
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    const edit = document.createElement("button");
+    edit.className = "gray"; edit.textContent = "ویرایش";
+    edit.onclick = () => fillPostForm(p);
+    const del = document.createElement("button");
+    del.className = "danger"; del.textContent = "حذف";
+    del.onclick = () => deletePost(p.slug);
+    actions.append(edit, del);
+    row.append(meta, actions);
+    list.appendChild(row);
+  });
+}
+
+function fillPostForm(p) {
+  editingPost = p.slug;
+  document.getElementById("f-slug").value = p.slug;
+  document.getElementById("f-slug").disabled = true;
+  setVal("f-title", p.title); setVal("f-excerpt", p.excerpt);
+  setVal("f-cover", p.cover); document.getElementById("f-team").value = p.team || "";
+  setVal("f-rank", p.rank); setVal("f-date", p.date);
+  setVal("f-tags", (p.tags || []).join(", ")); setVal("f-content", p.content);
+  document.getElementById("f-featured").value = p.featured ? "1" : "0";
+  document.getElementById("post-form-title").textContent = "ویرایش پست — " + p.slug;
+  showTab("posts");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function resetPostForm() {
+  editingPost = null;
+  ["f-slug", "f-title", "f-excerpt", "f-cover", "f-rank", "f-date", "f-tags", "f-content"].forEach(setVal);
+  document.getElementById("f-team").value = "";
+  document.getElementById("f-featured").value = "0";
+  document.getElementById("f-slug").disabled = false;
+  document.getElementById("post-form-title").textContent = "پست جدید";
+}
+
+function postPayload() {
+  return {
+    token,
+    post: {
+      slug: val("f-slug").trim(),
+      title: val("f-title"),
+      excerpt: val("f-excerpt"),
+      cover: val("f-cover"),
+      team: val("f-team"),
+      rank: val("f-rank"),
+      date: val("f-date"),
+      tags: val("f-tags").split(",").map(s => s.trim()).filter(Boolean),
+      content: val("f-content"),
+      featured: document.getElementById("f-featured").value === "1",
+    },
+  };
+}
+
+async function savePost() {
+  const editing = editingPost !== null;
+  const data = await api("/api/admin/posts", postPayload(), editing ? "PUT" : "POST");
+  if (data.ok) { msg("post-msg", editing ? "پست به‌روز شد" : "پست منتشر شد", true); resetPostForm(); loadPosts(); }
+  else msg("post-msg", data.error || "خطا", false);
+}
+
+async function deletePost(slug) {
+  if (!confirm("حذف پست «" + slug + "»؟")) return;
+  const data = await api("/api/admin/posts/delete", { token, slug });
+  if (data.ok) loadPosts(); else msg("post-msg", data.error || "خطا", false);
+}
+
+// ══ Accounts ═══════════════════════════════════════════════════
+async function loadUsers() {
+  const data = await api("/api/admin/users", { token });
+  const list = document.getElementById("user-list");
+  list.innerHTML = "";
+  (data.users || []).forEach(u => {
+    const row = document.createElement("div");
+    row.className = "row-item";
+    const meta = document.createElement("div");
+    meta.innerHTML =
+      '<div class="row-title">' + u.display + ' <span class="row-meta mono" style="display:inline">@' + u.username + "</span>" +
+      (u.admin ? '<span class="pill on">admin</span>' : "") +
+      (u.can_post ? '<span class="pill on">post</span>' : "") +
+      (u.can_manage ? '<span class="pill on">manage</span>' : "") +
+      (u.can_create_group ? '<span class="pill on">groups</span>' : "") + "</div>" +
+      '<div class="row-meta">' + (u.team || "بدون تیم") + " · رنک " + u.rank + " · Trust " + u.trust_level + "</div>";
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    if (u.username !== "no.python") {
+      const edit = document.createElement("button");
+      edit.className = "gray"; edit.textContent = "ویرایش";
+      edit.onclick = () => fillUserForm(u);
+      const del = document.createElement("button");
+      del.className = "danger"; del.textContent = "حذف";
+      del.onclick = () => deleteUser(u.username);
+      actions.append(edit, del);
+    } else {
+      actions.innerHTML = '<span class="pill on">ROOT</span>';
+    }
+    row.append(meta, actions);
+    list.appendChild(row);
+  });
+}
+
+function fillUserForm(u) {
+  editingUser = u.username;
+  document.getElementById("u-username").value = u.username;
+  document.getElementById("u-username").disabled = true;
+  document.getElementById("u-password").value = "";
+  setVal("u-display", u.display);
+  document.getElementById("u-team").value = u.team || "";
+  document.getElementById("u-rank").value = u.rank;
+  document.getElementById("u-trust").value = u.trust_level;
+  document.getElementById("u-admin").value = u.admin ? "1" : "0";
+  document.getElementById("u-canpost").value = u.can_post ? "1" : "0";
+  document.getElementById("u-canmanage").value = u.can_manage ? "1" : "0";
+  document.getElementById("u-cancreate").value = (u.can_create_group === false) ? "0" : "1";
+  document.getElementById("user-form-title").textContent = "ویرایش اکانت — @" + u.username;
+  showTab("accounts");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function resetUserForm() {
+  editingUser = null;
+  document.getElementById("u-username").value = "";
+  document.getElementById("u-username").disabled = false;
+  document.getElementById("u-password").value = "";
+  setVal("u-display", "");
+  document.getElementById("u-team").value = "";
+  document.getElementById("u-rank").value = 1;
+  document.getElementById("u-trust").value = 0;
+  ["u-admin", "u-canpost", "u-canmanage"].forEach(id => { document.getElementById(id).value = "0"; });
+  document.getElementById("u-cancreate").value = "1";
+  document.getElementById("user-form-title").textContent = "ساخت اکانت";
+}
+
+async function saveUser() {
+  const payload = {
+    token,
+    username: val("u-username").trim(),
+    password: val("u-password"),
+    display: val("u-display"),
+    team: val("u-team"),
+    rank: parseInt(val("u-rank")) || 1,
+    trust: parseInt(val("u-trust")) || 0,
+    admin: val("u-admin") === "1",
+    can_post: val("u-canpost") === "1",
+    can_manage: val("u-canmanage") === "1",
+    can_create_group: val("u-cancreate") === "1",
+  };
+  const data = await api("/api/admin/users", payload, editingUser ? "PUT" : "POST");
+  if (data.ok) {
+    msg("user-msg", editingUser ? "اکانت به‌روز شد" : "اکانت ساخته شد", true);
+    resetUserForm(); loadUsers();
+  } else msg("user-msg", data.error || "خطا", false);
+}
+
+async function deleteUser(username) {
+  if (!confirm("حذف اکانت @" + username + "؟")) return;
+  const data = await api("/api/admin/users/delete", { token, username });
+  if (data.ok) loadUsers(); else msg("user-msg", data.error || "خطا", false);
+}
+
+// ══ Rooms ══════════════════════════════════════════════════════
+const ROOM_TYPE_HINTS = {
+  public:       "همه وارد می‌شوند — حتی بدون Trust.",
+  account:      "فقط اکانت‌دارها با Trust ۱ به بالا + ادمین‌ها.",
+  announcement: "کانال اطلاعیه رسمی — همه می‌خوانند، فقط سطح ۱ می‌نویسد.",
+  team:         "فقط اعضای تیم انتخاب‌شده + ادمین‌ها.",
+  layer:        "لایه‌ی امنیتی: Trust ۱ تا ۴ تعیین می‌کند چه کسی وارد می‌شود.",
+};
+
+function roomTypeChanged() {
+  const type = val("r-type");
+  document.getElementById("r-type-hint").textContent = ROOM_TYPE_HINTS[type] || "";
+  show("r-team-box", type === "team");
+  show("r-level-box", type === "layer");
+}
+
+async function loadRooms() {
+  const data = await api("/api/admin/rooms", { token });
+  const list = document.getElementById("room-list");
+  list.innerHTML = "";
+  (data.rooms || []).forEach(r => {
+    const row = document.createElement("div");
+    row.className = "row-item";
+    const meta = document.createElement("div");
+    meta.innerHTML =
+      '<div class="row-title">' + r.name + ' <span class="row-meta mono" style="display:inline">' + r.id + "</span></div>" +
+      '<div class="row-meta">' + r.type + (r.team ? " · " + r.team : "") +
+      (r.type === "layer" ? " · L" + r.level : "") + (r.desc ? " · " + r.desc : "") + "</div>";
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    const del = document.createElement("button");
+    del.className = "danger"; del.textContent = "حذف";
+    del.onclick = () => deleteRoom(r.id);
+    actions.appendChild(del);
+    row.append(meta, actions);
+    list.appendChild(row);
+  });
+}
+
+async function createRoom() {
+  const data = await api("/api/admin/rooms", {
+    token,
+    id: val("r-id").trim(),
+    name: val("r-name").trim(),
+    desc: val("r-desc"),
+    image: val("r-image"),
+    type: val("r-type"),
+    team: val("r-type") === "team" ? val("r-team") : "",
+    level: parseInt(val("r-level")) || 1,
+    category: val("r-category"),
+    sort: parseInt(val("r-sort")) || 100,
+  });
+  if (data.ok) {
+    msg("room-msg", "اتاق ساخته شد — همین حالا در چت هست", true);
+    ["r-id", "r-name", "r-desc", "r-image"].forEach(setVal);
+    loadRooms();
+  } else msg("room-msg", data.error || "خطا", false);
+}
+
+async function deleteRoom(id) {
+  if (!confirm("حذف اتاق «" + id + "» و پیام‌هایش؟")) return;
+  const data = await api("/api/admin/rooms/delete", { token, id });
+  if (data.ok) loadRooms(); else msg("room-msg", data.error || "خطا", false);
+}
+
+if (token) enterApp();
+</script>
+</body>
+</html>

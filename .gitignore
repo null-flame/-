@@ -1,16 +1,19 @@
-# ── Sensitive config (passwords / accounts) ──
+# ─── Database (never commit the live data) ───
+ghost.db
+ghost.db-wal
+ghost.db-shm
 
+# ─── Go build output ───
+ghost
+dist/
 
-# ── Python ──
+# ─── Runtime uploads ───
+assets/avatars/*
+assets/groups/*
+assets/stickers/*
+
+# ─── Old Python leftovers ───
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
-env/
-venv/
-.venv/
-.idea/
-.vscode/
-*.log
-.DS_Store
+config.py
+.env
