@@ -16,12 +16,18 @@ import (
 
 // User is a chat/blog account. The root user (no.python) is seeded at boot
 // and can create the other accounts from the panel.
+//
+// Delegated permissions (given by root to trusted leaders):
+//   CanPost   — may create posts, and edit/delete their own posts.
+//   CanManage — may create accounts with a lower rank; no admin/can_manage.
 type User struct {
 	Username     string `gorm:"primaryKey;size:32"`
 	PasswordHash string // format: "salt$sha256hex"
 	Team         string // RED / BLUE / GREEN / GRAY / YELLOW / ""
 	Rank         int    // 1..8 (RankShadow..RankGhostPrime)
 	Admin        bool
+	CanPost      bool
+	CanManage    bool
 	Display      string `gorm:"size:32"`
 	TrustLevel   int    // 0 = negotiation only, 1+ = general & layers
 	CreatedAt    time.Time
@@ -90,6 +96,20 @@ type Image struct {
 	Size      int
 	Owner     string `gorm:"size:32"`
 	CreatedAt int64
+}
+
+// RoomRow is a chat room. Seeded with the 12 classic rooms at first boot;
+// admins can create or delete rooms from the panel.
+type RoomRow struct {
+	ID       string `gorm:"primaryKey;size:60"`
+	Name     string `gorm:"size:80"`
+	Desc     string `gorm:"size:160"`
+	Image    string `gorm:"size:300"`
+	Type     string `gorm:"size:20"` // announcement / public / account / team / layer
+	Team     string `gorm:"size:16"`
+	Level    int
+	Category string `gorm:"size:16"` // channel / group
+	Sort     int
 }
 
 // Post is a blog post. This replaces the old remote a.json completely.
@@ -175,14 +195,16 @@ func openStore() {
 	tables := []any{
 		&User{}, &Session{}, &Message{}, &DM{}, &Image{},
 		&Post{}, &Comment{}, &ViewRow{}, &Visitor{}, &BanRow{},
-		&DisplayName{}, &AvatarURLRow{}, &AvatarImageRow{},
+		&DisplayName{}, &AvatarURLRow{}, &AvatarImageRow{}, &RoomRow{},
 	}
 	if err := db.AutoMigrate(tables...); err != nil {
 		log.Fatal("cannot migrate database: ", err)
 	}
 
 	seedRootUser()
+	seedRooms()
 	seedPostsFromJSON()
+	reloadRooms()
 }
 
 // seedRootUser creates the root account if it does not exist yet.
@@ -197,9 +219,9 @@ func seedRootUser() {
 		PasswordHash: hashPassword(rootPassword()),
 		Team:         "RED",
 		Rank:         int(RankGhostPrime),
-		Admin:        true,
-		Display:      RootUsername,
-		TrustLevel:   4,
+		Admin:        true, CanPost: true, CanManage: true,
+		Display:    RootUsername,
+		TrustLevel: 4,
 	}
 	if err := db.Create(&root).Error; err != nil {
 		log.Fatal("cannot seed root user: ", err)
@@ -226,6 +248,28 @@ func seedPostsFromJSON() {
 	if len(posts) > 0 {
 		log.Printf("imported %d posts from a.json into SQLite", len(posts))
 	}
+}
+
+// seedRooms fills the rooms table with the 12 classic rooms on the very
+// first boot. Later boots keep whatever rooms exist (created or deleted
+// from the panel), so the room list is fully dynamic.
+func seedRooms() {
+	var count int64
+	db.Model(&RoomRow{}).Count(&count)
+	if count > 0 {
+		return
+	}
+	for i, room := range ROOMS {
+		row := RoomRow{
+			ID: room.ID, Name: room.Name, Desc: room.Desc,
+			Image: room.Image, Type: room.Type, Team: room.Team,
+			Level: room.Level, Category: room.Category, Sort: i,
+		}
+		if err := db.Create(&row).Error; err != nil {
+			log.Fatal("cannot seed rooms: ", err)
+		}
+	}
+	log.Printf("seeded %d chat rooms", len(ROOMS))
 }
 
 // trustLevelOf returns the access level of a user:

@@ -53,15 +53,20 @@ func buildRouter() http.Handler {
 	r.Get("/api/blog/posts/{slug}/comments", handleGetComments)
 	r.Post("/api/blog/posts/{slug}/comments", handlePostComment)
 
-	// Integrated panel: create / edit / delete posts, manage accounts.
+	// Integrated panel: posts (delegated can_post), accounts (delegated
+	// can_manage), and chat rooms (admins).
 	r.Get("/panel", handlePanel)
-	r.Post("/api/admin/posts", handleAdminPostCreate)
 	r.Get("/api/admin/posts", handleAdminPostsList)
+	r.Post("/api/admin/posts", handleAdminPostCreate)
 	r.Put("/api/admin/posts", handleAdminPostUpdate)
 	r.Post("/api/admin/posts/delete", handleAdminPostDelete)
-	r.Get("/api/admin/users", handleAdminUsersList)
-	r.Post("/api/admin/users", handleAdminUserCreate)
-	r.Post("/api/admin/users/delete", handleAdminUserDelete)
+	r.Get("/api/admin/users", handlePanelUsersList)
+	r.Post("/api/admin/users", handlePanelUserCreate)
+	r.Put("/api/admin/users", handlePanelUserUpdate)
+	r.Post("/api/admin/users/delete", handlePanelUserDelete)
+	r.Get("/api/admin/rooms", handlePanelRoomsList)
+	r.Post("/api/admin/rooms", handlePanelRoomCreate)
+	r.Post("/api/admin/rooms/delete", handlePanelRoomDelete)
 
 	// Chat REST API.
 	r.Post("/api/login", handleLogin)

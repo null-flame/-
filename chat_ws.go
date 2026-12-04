@@ -248,7 +248,7 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 
 	// History of every accessible room + all DM conversations.
 	history := map[string]any{}
-	for _, room := range ROOMS {
+	for _, room := range getRooms() {
 		if userCanAccess(user, trust, room.ID) {
 			history[room.ID] = roomHistory(room.ID)
 		}

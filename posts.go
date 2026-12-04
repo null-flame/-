@@ -232,30 +232,11 @@ type postInput struct {
 	Featured bool     `json:"featured"`
 }
 
-// requireAdmin checks the token belongs to a logged-in admin.
-// On failure it writes the error response and returns nil.
-func requireAdmin(w http.ResponseWriter, token string) *User {
-	if token == "" {
-		jsonError(w, 401, "توکن نامعتبر")
-		return nil
-	}
-	sess, user := sessionWithUser(token)
-	if sess == nil || user == nil {
-		jsonError(w, 401, "توکن نامعتبر")
-		return nil
-	}
-	if !user.Admin {
-		jsonError(w, 403, "دسترسی ادمین ندارید")
-		return nil
-	}
-	return user
-}
-
 // handleAdminPostsList returns every post for the panel.
 func handleAdminPostsList(w http.ResponseWriter, r *http.Request) {
 	var body struct{ Token string `json:"token"` }
 	_ = decodeJSON(r, &body)
-	if requireAdmin(w, body.Token) == nil {
+	if requirePoster(w, body.Token) == nil {
 		return
 	}
 	posts := sortedPosts()
@@ -279,7 +260,7 @@ func handleAdminPostCreate(w http.ResponseWriter, r *http.Request) {
 		Post  postInput `json:"post"`
 	}
 	_ = decodeJSON(r, &body)
-	user := requireAdmin(w, body.Token)
+	user := requirePoster(w, body.Token)
 	if user == nil {
 		return
 	}
@@ -317,13 +298,18 @@ func handleAdminPostUpdate(w http.ResponseWriter, r *http.Request) {
 		Post  postInput `json:"post"`
 	}
 	_ = decodeJSON(r, &body)
-	if requireAdmin(w, body.Token) == nil {
+	user := requirePoster(w, body.Token)
+	if user == nil {
 		return
 	}
 	in := body.Post
 	p := findPost(in.Slug)
 	if p == nil {
 		jsonError(w, 404, "پست پیدا نشد")
+		return
+	}
+	if !canEditPost(user, p) {
+		jsonError(w, 403, "فقط پست‌های خودتان را می‌توانید ویرایش کنید")
 		return
 	}
 	p.Title = in.Title
@@ -341,6 +327,12 @@ func handleAdminPostUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
+// canEditPost reports whether a user may edit/delete a given post.
+// Admins touch everything; delegated posters only their own posts.
+func canEditPost(user *User, post *Post) bool {
+	return user.Admin || post.Author == user.Username
+}
+
 // handleAdminPostDelete removes a post and its comments.
 func handleAdminPostDelete(w http.ResponseWriter, r *http.Request) {
 	var body struct {
@@ -348,11 +340,17 @@ func handleAdminPostDelete(w http.ResponseWriter, r *http.Request) {
 		Slug  string `json:"slug"`
 	}
 	_ = decodeJSON(r, &body)
-	if requireAdmin(w, body.Token) == nil {
+	user := requirePoster(w, body.Token)
+	if user == nil {
 		return
 	}
-	if findPost(body.Slug) == nil {
+	post := findPost(body.Slug)
+	if post == nil {
 		jsonError(w, 404, "پست پیدا نشد")
+		return
+	}
+	if !canEditPost(user, post) {
+		jsonError(w, 403, "فقط پست‌های خودتان را می‌توانید حذف کنید")
 		return
 	}
 	db.Delete(&Post{}, "slug = ?", body.Slug)

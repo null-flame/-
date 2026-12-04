@@ -2,6 +2,7 @@ package main
 
 import (
 	"strings"
+	"sync"
 )
 
 // ─────────────────────────────────────────────────────────────
@@ -20,7 +21,9 @@ type Room struct {
 	Category string // channel / group
 }
 
-// ROOMS is the fixed room list, in display order.
+// ROOMS is the classic room list used only to SEED the database on the
+// very first boot. After that the rooms live in the room_rows table and
+// can be created or deleted from the panel.
 var ROOMS = []Room{
 	{ID: "announcement", Name: "Announcement Channel", Desc: "Official statements — L1 admins only",
 		Image: "https://cdn.imgurl.ir/uploads/b120819_1789221806450.png", Type: "announcement", Category: "channel"},
@@ -48,11 +51,44 @@ var ROOMS = []Room{
 		Image: "https://cdn.imgurl.ir/uploads/b72596_1789398783677.png", Type: "layer", Level: 4, Category: "group"},
 }
 
+// ─── Dynamic room cache ────────────────────────────────────────────────
+// The chat reads rooms on every message, so the DB table is loaded into
+// memory once and reloaded only when a room is created or deleted.
+
+var roomCache struct {
+	sync.RWMutex
+	rooms []Room
+}
+
+// getRooms returns the room list sorted by display order.
+func getRooms() []Room {
+	roomCache.RLock()
+	defer roomCache.RUnlock()
+	return roomCache.rooms
+}
+
+// reloadRooms reads the room table from SQLite into the cache.
+func reloadRooms() {
+	var rows []RoomRow
+	db.Order("sort ASC, id ASC").Find(&rows)
+	rooms := make([]Room, 0, len(rows))
+	for _, row := range rows {
+		rooms = append(rooms, Room{
+			ID: row.ID, Name: row.Name, Desc: row.Desc, Image: row.Image,
+			Type: row.Type, Team: row.Team, Level: row.Level,
+			Category: row.Category,
+		})
+	}
+	roomCache.Lock()
+	roomCache.rooms = rooms
+	roomCache.Unlock()
+}
+
 // roomByID finds a room definition.
 func roomByID(id string) *Room {
-	for i := range ROOMS {
-		if ROOMS[i].ID == id {
-			return &ROOMS[i]
+	for i := range roomCache.rooms {
+		if roomCache.rooms[i].ID == id {
+			return &roomCache.rooms[i]
 		}
 	}
 	return nil
@@ -209,22 +245,25 @@ func userAvatarURL(username string) string {
 // userPayload is the public JSON shape of a user (same as Python).
 func userPayload(u *User, trust int) map[string]any {
 	return map[string]any{
-		"username":     u.Username,
-		"display":      displayOf(u),
-		"rank":         rankLabel(u.Team, Rank(u.Rank)),
-		"color":        rankColor(u.Team),
-		"team":         u.Team,
-		"admin":        u.Admin,
-		"avatar":       userAvatarURL(u.Username),
-		"trust_level":  trust,
-		"can_monitor":  u.Username == MonitorUser,
+		"username":    u.Username,
+		"display":     displayOf(u),
+		"rank":        rankLabel(u.Team, Rank(u.Rank)),
+		"color":       rankColor(u.Team),
+		"team":        u.Team,
+		"admin":       u.Admin,
+		"can_post":    u.Admin || u.CanPost,
+		"can_manage":  u.Admin || u.CanManage,
+		"avatar":      userAvatarURL(u.Username),
+		"trust_level": trust,
+		"can_monitor": u.Username == MonitorUser,
 	}
 }
 
 // roomsForUser builds the room list with per-room access flags.
 func roomsForUser(u *User, trust int) []map[string]any {
-	out := make([]map[string]any, 0, len(ROOMS))
-	for _, room := range ROOMS {
+	rooms := getRooms()
+	out := make([]map[string]any, 0, len(rooms))
+	for _, room := range rooms {
 		var image any
 		if room.Image != "" {
 			image = room.Image
