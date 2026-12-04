@@ -22,7 +22,9 @@ type Room struct {
 	Owner    string // only for user-created rooms
 	Link     string // public @id (user-created rooms)
 	Invite   string // revocable private invite token (user-created rooms)
-	Public   bool   // user-created rooms: joinable without invite
+	// InviteRequest: the invite link asks the owner for approval.
+	InviteRequest bool
+	Public        bool // user-created rooms: joinable without invite
 }
 
 // ─── Dynamic room cache ────────────────────────────────────────────────
@@ -52,6 +54,7 @@ func reloadRooms() {
 			Type: row.Type, Team: row.Team, Level: row.Level,
 			Category: row.Category, Owner: row.Owner,
 			Link: row.Link, Invite: row.Invite, Public: row.Public,
+			InviteRequest: row.InviteRequest,
 		})
 	}
 	roomCache.Lock()
@@ -305,6 +308,7 @@ func roomsForUser(u *User, trust int) []map[string]any {
 			// The revocable invite token is only shown to room managers.
 			if entry["can_manage_room"] == true && room.Invite != "" {
 				entry["invite"] = room.Invite
+				entry["invite_request"] = room.InviteRequest
 			}
 		}
 		out = append(out, entry)

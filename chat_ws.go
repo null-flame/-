@@ -134,6 +134,15 @@ func (h *Hub) broadcastToRoom(payload map[string]any, roomID, excludeToken strin
 	})
 }
 
+// sendToUser sends a payload to every live session of one username.
+func (h *Hub) sendToUser(username string, payload map[string]any) {
+	h.forEach(func(s *LiveSession) {
+		if s.Username == username {
+			h.sendJSON(s, payload)
+		}
+	})
+}
+
 // sendToTokens sends a payload to specific session tokens (monitor fans).
 func (h *Hub) sendToTokens(tokens []string, payload map[string]any) {
 	for _, t := range tokens {
@@ -357,6 +366,12 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 			handleBlock(live, data)
 		case "room_invite_reset":
 			handleInviteReset(live, data)
+		case "invite_mode":
+			handleInviteMode(live, data)
+		case "join_requests":
+			handleJoinRequestList(live, data)
+		case "join_request_decide":
+			handleJoinRequestDecide(live, data)
 		case "edit_message":
 			handleEditMessage(live, data)
 		case "delete_message":

@@ -234,11 +234,154 @@ func handleInviteReset(live *LiveSession, data map[string]any) {
 		hub.sendJSON(live, map[string]any{"type": "error", "text": "ذخیره ناموفق بود"})
 		return
 	}
+	// Pending requests belong to the dead link.
+	db.Delete(&JoinRequestRow{}, "room_id = ?", roomID)
 	reloadRooms()
 	broadcastRoomsTo()
 	hub.sendJSON(live, map[string]any{
 		"type": "room_invite", "room_id": roomID, "invite": token,
 		"join_url": "/chat#/join/" + token,
+	})
+}
+
+// handleInviteMode switches the private invite link between direct join
+// and "approve to join" (a join request is sent to the room managers).
+func handleInviteMode(live *LiveSession, data map[string]any) {
+	roomID := stringOf(data["room_id"])
+	room := roomByID(roomID)
+	if room == nil || !isUserRoom(room) {
+		hub.sendJSON(live, map[string]any{"type": "error", "text": "چنین گروه یا کانالی وجود ندارد"})
+		return
+	}
+	if !canManageRoom(live, room, roomRoleOf(live.Username, roomID)) {
+		hub.sendJSON(live, map[string]any{"type": "error", "text": "اجازه‌ی مدیریت این اتاق را ندارید"})
+		return
+	}
+	request := boolOf(data["request"])
+	if err := db.Model(&RoomRow{}).Where("id = ?", roomID).
+		Update("invite_request", request).Error; err != nil {
+		hub.sendJSON(live, map[string]any{"type": "error", "text": "ذخیره ناموفق بود"})
+		return
+	}
+	reloadRooms()
+	broadcastRoomsTo()
+	hub.sendJSON(live, map[string]any{
+		"type": "room_invite_mode", "room_id": roomID, "request": request,
+	})
+}
+
+// handleJoinRequestList sends the pending join requests of one room
+// to a room manager (the manage modal loads them on demand).
+func handleJoinRequestList(live *LiveSession, data map[string]any) {
+	roomID := stringOf(data["room_id"])
+	room := roomByID(roomID)
+	if room == nil || !isUserRoom(room) {
+		return
+	}
+	if !canManageRoom(live, room, roomRoleOf(live.Username, roomID)) {
+		return
+	}
+	hub.sendJSON(live, map[string]any{
+		"type": "join_requests", "room_id": roomID,
+		"requests": joinRequestsFor(roomID),
+	})
+}
+
+// handleJoinRequestDecide approves or rejects one pending join request.
+func handleJoinRequestDecide(live *LiveSession, data map[string]any) {
+	roomID := stringOf(data["room_id"])
+	username := strings.TrimSpace(stringOf(data["username"]))
+	room := roomByID(roomID)
+	if room == nil || !isUserRoom(room) || username == "" {
+		return
+	}
+	if !canManageRoom(live, room, roomRoleOf(live.Username, roomID)) {
+		hub.sendJSON(live, map[string]any{"type": "error", "text": "اجازه‌ی مدیریت این اتاق را ندارید"})
+		return
+	}
+	var req JoinRequestRow
+	if err := db.First(&req, "room_id = ? AND username = ?", roomID, username).Error; err != nil {
+		return
+	}
+	db.Delete(&req)
+
+	if !boolOf(data["approve"]) {
+		notifyRoomManagers(roomID, map[string]any{
+			"type": "join_requests_changed", "room_id": roomID,
+		})
+		hub.sendToUser(username, map[string]any{
+			"type": "join_rejected", "room_id": roomID, "room_name": room.Name,
+		})
+		return
+	}
+
+	if roomMember(roomID, username) == nil {
+		member := &RoomMember{RoomID: roomID, Username: username, Role: "member", JoinedAt: time.Now().Unix()}
+		db.Create(member)
+		name, color := username, rankColor("")
+		if u := userByUsername(username); u != nil {
+			name, color = displayOf(u), rankColor(u.Team)
+		}
+		hub.broadcastToRoom(map[string]any{
+			"type": "system", "text": "👋 " + name + " عضو شد",
+			"color": color,
+		}, roomID, "")
+	}
+	broadcastRoomsTo()
+	// Deliver the room to the approved user on every live session of theirs.
+	joined := map[string]any{
+		"type": "room_joined", "room_id": roomID,
+		"history": roomHistory(roomID), "members": roomMembersJSON(roomID),
+	}
+	hub.forEach(func(s *LiveSession) {
+		if s.Username == username {
+			hub.sendJSON(s, joined)
+		}
+	})
+	notifyRoomManagers(roomID, map[string]any{
+		"type": "join_requests_changed", "room_id": roomID,
+	})
+}
+
+// userByUsername loads one account (nil when it does not exist).
+func userByUsername(username string) *User {
+	var u User
+	if err := db.First(&u, "username = ?", username).Error; err != nil {
+		return nil
+	}
+	return &u
+}
+
+// joinRequestsFor lists the pending join requests of a room.
+func joinRequestsFor(roomID string) []map[string]any {
+	var rows []JoinRequestRow
+	db.Where("room_id = ?", roomID).Order("id ASC").Find(&rows)
+	out := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		display := r.Username
+		if u := userByUsername(r.Username); u != nil {
+			display = displayOf(u)
+		}
+		out = append(out, map[string]any{
+			"username": r.Username,
+			"display":  display,
+			"ts":       float64(r.CreatedAt),
+		})
+	}
+	return out
+}
+
+// notifyRoomManagers pushes a payload to every live session that can
+// manage the room (owner, room admins, site admins).
+func notifyRoomManagers(roomID string, payload map[string]any) {
+	room := roomByID(roomID)
+	if room == nil {
+		return
+	}
+	hub.forEach(func(s *LiveSession) {
+		if canManageRoom(s, room, roomRoleOf(s.Username, roomID)) {
+			hub.sendJSON(s, payload)
+		}
 	})
 }
 

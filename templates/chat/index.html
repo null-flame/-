@@ -951,6 +951,7 @@ html[data-theme="telegram"] .admin-fab{background:var(--accent);box-shadow:none}
           <button class="primary" onclick="copyJoinLink()">🔗 Copy invite link</button>
           <button onclick="copyPrivateInvite()">✉ Private invite</button>
           <button onclick="resetInvite()">♻ Reset invite</button>
+          <button id="invite-mode-btn" onclick="toggleInviteMode()">🛡 Direct join</button>
           <button onclick="toggleRoomEdit()">✎ Settings</button>
         </div>
       </div>
@@ -962,6 +963,10 @@ html[data-theme="telegram"] .admin-fab{background:var(--accent);box-shadow:none}
           <select id="rm-public"><option value="1">🌐 Public — anyone can join</option><option value="0">🔒 Private — invite link only</option></select>
         </div>
         <div class="modal-btns"><button class="primary" onclick="saveRoomSettings()">Save settings</button></div>
+      </div>
+      <div class="field" id="join-request-field" style="display:none">
+        <label>Pending join requests</label>
+        <div id="join-request-list"><div class="modal-hint">Loading…</div></div>
       </div>
       <div class="field">
         <label>Members</label>
@@ -1553,8 +1558,32 @@ function handle(d){
       const url = location.origin + '/chat#/join/' + d.invite;
       copyText(url);
       toast('New invite link copied \u2014 old ones are dead', 'ok');
+      if(managingRoom) loadJoinRequests();
       break;
     }
+    case 'join_requested':
+      toast(d.pending
+        ? '\u2709 Your earlier join request is still waiting for approval'
+        : '\u2709 Join request sent \u2014 waiting for approval', 'ok');
+      break;
+    case 'join_request':
+      vibrate(60);
+      toast(`\u2709 ${d.display} requests to join`, 'ok');
+      if(managingRoom === d.room_id) loadJoinRequests();
+      break;
+    case 'join_requests':
+      if(managingRoom === d.room_id) renderJoinRequests(d.requests || []);
+      break;
+    case 'join_requests_changed':
+      if(managingRoom === d.room_id) loadJoinRequests();
+      break;
+    case 'join_rejected':
+      toast(`\u26d0 Your join request for \u00ab${d.room_name}\u00bb was rejected`, 'err');
+      break;
+    case 'room_invite_mode':
+      refreshInviteModeBtn();
+      toast(d.request ? 'Invite link: approval required' : 'Invite link: direct join', 'ok');
+      break;
     case 'system': addSystem(d.text, d.color); break;
     case 'presence': updateUsers(d.users, d.count); break;
     case 'typing':
@@ -2428,6 +2457,8 @@ function openRoomManage(roomID){
   $('room-member-list').innerHTML = '<div class="modal-hint">Loading…</div>';
   $('room-modal').classList.add('show');
   ws.send(JSON.stringify({type:'room_members', room_id: roomID}));
+  refreshInviteModeBtn();
+  loadJoinRequests();
 }
 function closeRoomManage(){ managingRoom = null; $('room-modal').classList.remove('show'); }
 function renderRoomMembers(members){
@@ -2541,6 +2572,53 @@ function copyPrivateInvite(){
 function resetInvite(){
   if(!managingRoom || !ws || ws.readyState !== 1) return;
   ws.send(JSON.stringify({type:'room_invite_reset', room_id: managingRoom}));
+}
+
+// ================= JOIN-BY-REQUEST (approve to join) =================
+function toggleInviteMode(){
+  if(!managingRoom || !ws || ws.readyState !== 1) return;
+  const r = rooms.find(x => x.id === managingRoom);
+  ws.send(JSON.stringify({type:'invite_mode', room_id: managingRoom, request: !(r && r.invite_request)}));
+}
+function refreshInviteModeBtn(){
+  const btn = $('invite-mode-btn');
+  if(!btn) return;
+  const r = rooms.find(x => x.id === managingRoom);
+  const req = !!(r && r.invite_request);
+  btn.textContent = req ? '🛡 Request mode: ON' : '🛡 Direct join';
+  btn.classList.toggle('gold', req);
+}
+function loadJoinRequests(){
+  if(!managingRoom || !ws || ws.readyState !== 1) return;
+  $('join-request-field').style.display = 'none';
+  $('join-request-list').innerHTML = '<div class="modal-hint">Loading\u2026</div>';
+  ws.send(JSON.stringify({type:'join_requests', room_id: managingRoom}));
+}
+function renderJoinRequests(list){
+  const field = $('join-request-field'), box = $('join-request-list');
+  if(!field || !box) return;
+  if(!list.length){ field.style.display = 'none'; return; }
+  field.style.display = '';
+  box.innerHTML = '';
+  list.forEach(r => {
+    const row = document.createElement('div');
+    row.className = 'row-item';
+    row.innerHTML = `<div class="row-title">${esc(r.display)} ` +
+      `<span class="row-meta mono" style="display:inline">@${esc(r.username)}</span></div>`;
+    const actions = document.createElement('div');
+    actions.className = 'row-actions';
+    const ok = document.createElement('button');
+    ok.className = 'gray'; ok.textContent = '\u2713 approve';
+    ok.onclick = () => ws.send(JSON.stringify({type:'join_request_decide',
+      room_id: managingRoom, username: r.username, approve: true}));
+    const no = document.createElement('button');
+    no.className = 'danger'; no.textContent = '\u2715';
+    no.onclick = () => ws.send(JSON.stringify({type:'join_request_decide',
+      room_id: managingRoom, username: r.username, approve: false}));
+    actions.append(ok, no);
+    row.append(actions);
+    box.appendChild(row);
+  });
 }
 
 // ================= VOICE MESSAGES =================

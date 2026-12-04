@@ -135,7 +135,10 @@ type RoomRow struct {
 	Owner    string `gorm:"size:32;index"`
 	Link     string `gorm:"size:40;index"` // uniqueness enforced in code
 	Invite   string `gorm:"size:32;index"` // revocable invite token (regenerated on demand)
-	Public   bool
+	// InviteRequest: true = the invite link sends a join request to the
+	// owner instead of joining directly (Telegram "approve to join").
+	InviteRequest bool
+	Public        bool
 }
 
 // ReactionRow is one emoji reaction of one user on one message.
@@ -163,6 +166,15 @@ type DraftRow struct {
 	Username string `gorm:"size:32;uniqueIndex:idx_draft"`
 	Chat     string `gorm:"size:60;uniqueIndex:idx_draft"`
 	Text     string `gorm:"size:800"`
+}
+
+// JoinRequestRow is one pending "approve to join" request for a
+// request-mode invite link. One row per user per room.
+type JoinRequestRow struct {
+	ID        uint   `gorm:"primaryKey;autoIncrement"`
+	RoomID    string `gorm:"size:60;uniqueIndex:idx_joinreq"`
+	Username  string `gorm:"size:32;uniqueIndex:idx_joinreq"`
+	CreatedAt int64
 }
 
 // BlockRow silences direct messages from one user to another.
@@ -267,7 +279,7 @@ func openStore() {
 		&User{}, &Session{}, &Message{}, &DM{}, &Image{},
 		&Post{}, &Comment{}, &ViewRow{}, &Visitor{}, &BanRow{},
 		&DisplayName{}, &AvatarURLRow{}, &AvatarImageRow{}, &RoomRow{},
-		&RoomMember{}, &ReactionRow{}, &ReadRow{}, &DraftRow{}, &BlockRow{},
+		&RoomMember{}, &JoinRequestRow{}, &ReactionRow{}, &ReadRow{}, &DraftRow{}, &BlockRow{},
 	}
 	if err := db.AutoMigrate(tables...); err != nil {
 		log.Fatal("cannot migrate database: ", err)
@@ -334,6 +346,7 @@ func cleanupLegacyRooms() {
 	if result.RowsAffected > 0 {
 		db.Delete(&Message{}, "channel IN ?", legacy)
 		db.Delete(&RoomMember{}, "room_id IN ?", legacy)
+		db.Delete(&JoinRequestRow{}, "room_id IN ?", legacy)
 		log.Printf("removed %d legacy default rooms", result.RowsAffected)
 	}
 }

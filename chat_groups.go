@@ -192,6 +192,28 @@ func handleJoinRoom(live *LiveSession, data map[string]any) {
 	}
 
 	member := roomMember(room.ID, live.Username)
+	// Request-mode invite link: a stranger joining through the link sends
+	// a join request to the room managers instead of joining directly.
+	if member == nil && invite != "" && room.InviteRequest &&
+		room.Owner != live.Username && !live.User.Admin {
+		var pending int64
+		db.Model(&JoinRequestRow{}).Where("room_id = ? AND username = ?", room.ID, live.Username).Count(&pending)
+		if pending > 0 {
+			hub.sendJSON(live, map[string]any{
+				"type": "join_requested", "room_id": room.ID, "pending": true,
+			})
+			return
+		}
+		db.Create(&JoinRequestRow{RoomID: room.ID, Username: live.Username, CreatedAt: time.Now().Unix()})
+		notifyRoomManagers(room.ID, map[string]any{
+			"type": "join_request", "room_id": room.ID,
+			"username": live.Username, "display": displayOf(live.User),
+		})
+		hub.sendJSON(live, map[string]any{
+			"type": "join_requested", "room_id": room.ID, "pending": false,
+		})
+		return
+	}
 	if member == nil {
 		if !room.Public && room.Owner != live.Username && !live.User.Admin {
 			var inviteCount int64
@@ -403,6 +425,7 @@ func handleRoomDelete(live *LiveSession, data map[string]any) {
 	}
 	db.Delete(&RoomRow{}, "id = ?", roomID)
 	db.Delete(&RoomMember{}, "room_id = ?", roomID)
+	db.Delete(&JoinRequestRow{}, "room_id = ?", roomID)
 	db.Delete(&Message{}, "channel = ?", roomID)
 	reloadRooms()
 	broadcastRoomsTo()

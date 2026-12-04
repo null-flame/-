@@ -189,3 +189,110 @@ func TestMessengerCore(t *testing.T) {
 		t.Fatal("lastSeenMap must include touched users")
 	}
 }
+
+// TestJoinByRequest covers the "approve to join" invite-link mode:
+// pending requests, manager listing, approve / reject, and invite reset
+// clearing the pending queue.
+func TestJoinByRequest(t *testing.T) {
+	os.Setenv("GHOST_ROOT_PASSWORD", "test-password")
+	openStore()
+	buildRouter()
+
+	alice := &User{Username: "req_alice", Rank: 3, Team: "RED", CanCreateGroup: true}
+	bob := &User{Username: "req_bob", Rank: 3, Team: "RED"}
+	carol := &User{Username: "req_carol", Rank: 3, Team: "RED"}
+	db.Create(alice)
+	db.Create(bob)
+	db.Create(carol)
+
+	liveA := &LiveSession{Token: "jr-a", Username: alice.Username, User: alice, Trust: 4, Send: make(chan []byte, 64)}
+	liveB := &LiveSession{Token: "jr-b", Username: bob.Username, User: bob, Trust: 4, Send: make(chan []byte, 64)}
+	liveC := &LiveSession{Token: "jr-c", Username: carol.Username, User: carol, Trust: 4, Send: make(chan []byte, 64)}
+	hub.add(liveA)
+	hub.add(liveB)
+	hub.add(liveC)
+	defer func() {
+		hub.closeSend(liveA)
+		hub.closeSend(liveB)
+		hub.closeSend(liveC)
+	}()
+
+	handleCreateGroup(liveA, map[string]any{"type": "create_group", "name": "Gate", "kind": "group", "link": "req_gate"})
+	drainUntil(t, liveA, "group_created")
+	roomID := "u_req_gate"
+	token := roomByID(roomID).Invite
+	if token == "" {
+		t.Fatal("created room must have an invite token")
+	}
+
+	// Switch the invite link to approval mode.
+	handleInviteMode(liveA, map[string]any{"type": "invite_mode", "room_id": roomID, "request": true})
+	drainUntil(t, liveA, "room_invite_mode")
+	if !roomByID(roomID).InviteRequest {
+		t.Fatal("invite_request flag must be stored")
+	}
+
+	// Carol joins through the link -> a join request, NOT membership.
+	handleJoinRoom(liveC, map[string]any{"type": "join_room", "invite": token})
+	if got := drainUntil(t, liveC, "join_requested"); got["pending"] != false {
+		t.Fatalf("first request must be pending=false, got %v", got)
+	}
+	if got := drainUntil(t, liveA, "join_request"); got["username"] != carol.Username {
+		t.Fatalf("manager must be notified, got %v", got)
+	}
+	var count int64
+	db.Model(&JoinRequestRow{}).Where("room_id = ?", roomID).Count(&count)
+	if count != 1 {
+		t.Fatal("one pending request expected")
+	}
+	if roomMember(roomID, carol.Username) != nil {
+		t.Fatal("request mode must not add the member yet")
+	}
+
+	// A second attempt does not duplicate the row.
+	handleJoinRoom(liveC, map[string]any{"type": "join_room", "invite": token})
+	if got := drainUntil(t, liveC, "join_requested"); got["pending"] != true {
+		t.Fatalf("second attempt must be pending=true, got %v", got)
+	}
+
+	// The manager sees the pending list.
+	handleJoinRequestList(liveA, map[string]any{"type": "join_requests", "room_id": roomID})
+	list := drainUntil(t, liveA, "join_requests")
+	reqs := list["requests"].([]any)
+	if len(reqs) != 1 || reqs[0].(map[string]any)["username"] != carol.Username {
+		t.Fatalf("pending list wrong: %v", reqs)
+	}
+
+	// Bob also asks to join, then gets REJECTED.
+	handleJoinRoom(liveB, map[string]any{"type": "join_room", "invite": token})
+	drainUntil(t, liveB, "join_requested")
+	drainUntil(t, liveA, "join_request")
+	handleJoinRequestDecide(liveA, map[string]any{"type": "join_request_decide", "room_id": roomID, "username": bob.Username, "approve": false})
+	if got := drainUntil(t, liveB, "join_rejected"); got["type"] != "join_rejected" {
+		t.Fatalf("rejected user must be notified, got %v", got)
+	}
+	if roomMember(roomID, bob.Username) != nil {
+		t.Fatal("rejected user must not become a member")
+	}
+
+	// Carol is APPROVED -> member + room delivered to her client.
+	handleJoinRequestDecide(liveA, map[string]any{"type": "join_request_decide", "room_id": roomID, "username": carol.Username, "approve": true})
+	drainUntil(t, liveC, "room_joined")
+	if roomMember(roomID, carol.Username) == nil {
+		t.Fatal("approved user must become a member")
+	}
+
+	// Resetting the invite drops the dead link's pending requests.
+	handleJoinRoom(liveB, map[string]any{"type": "join_room", "invite": token})
+	drainUntil(t, liveB, "join_requested")
+	handleInviteReset(liveA, map[string]any{"type": "room_invite_reset", "room_id": roomID})
+	drainUntil(t, liveA, "room_invite")
+	db.Model(&JoinRequestRow{}).Where("room_id = ?", roomID).Count(&count)
+	if count != 0 {
+		t.Fatal("invite reset must clear pending requests")
+	}
+	handleJoinRoom(liveB, map[string]any{"type": "join_room", "invite": token})
+	if got := drainUntil(t, liveB, "error"); got["type"] != "error" {
+		t.Fatalf("old token must be dead, got %v", got)
+	}
+}
