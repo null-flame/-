@@ -693,7 +693,7 @@ func replyToJSON(id uint, display, text, color string, hasImage bool) any {
 func messageJSON(m *Message) map[string]any {
 	out := map[string]any{
 		"id": m.ID, "time": timeOf(m.CreatedAt), "ts": float64(m.CreatedAt),
-		"channel": m.Channel, "username": m.Username, "display": m.Display,
+		"channel": m.Channel, "user": m.Username, "username": m.Username, "display": m.Display,
 		"color": m.Color, "rank_text": m.RankText, "text": m.Text,
 		"image_id": m.ImageID, "avatar_url": m.AvatarURL,
 		"is_admin": m.IsAdmin, "trust_level": m.TrustLevel, "team": m.Team,
