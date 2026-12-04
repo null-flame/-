@@ -18,19 +18,23 @@ import (
 // and can create the other accounts from the panel.
 //
 // Delegated permissions (given by root to trusted leaders):
-//   CanPost   — may create posts, and edit/delete their own posts.
-//   CanManage — may create accounts with a lower rank; no admin/can_manage.
+//
+//	CanPost        — may create posts, and edit/delete their own posts.
+//	CanManage      — may create accounts with a lower rank; no admin/can_manage.
+//	CanCreateGroup — may create their own groups & channels in the chat
+//	                 (default ON for every new account).
 type User struct {
-	Username     string `gorm:"primaryKey;size:32"`
-	PasswordHash string // format: "salt$sha256hex"
-	Team         string // RED / BLUE / GREEN / GRAY / YELLOW / ""
-	Rank         int    // 1..8 (RankShadow..RankGhostPrime)
-	Admin        bool
-	CanPost      bool
-	CanManage    bool
-	Display      string `gorm:"size:32"`
-	TrustLevel   int    // 0 = negotiation only, 1+ = general & layers
-	CreatedAt    time.Time
+	Username       string `gorm:"primaryKey;size:32"`
+	PasswordHash   string // format: "salt$sha256hex"
+	Team           string // RED / BLUE / GREEN / GRAY / YELLOW / ""
+	Rank           int    // 1..8 (RankShadow..RankGhostPrime)
+	Admin          bool
+	CanPost        bool
+	CanManage      bool
+	CanCreateGroup bool
+	Display        string `gorm:"size:32"`
+	TrustLevel     int    // 0 = negotiation only, 1+ = general & layers
+	CreatedAt      time.Time
 }
 
 // Session is a login token. Stored in the DB so sessions survive restarts.
@@ -45,46 +49,48 @@ type Session struct {
 
 // Message is one chat message in a room.
 type Message struct {
-	ID          uint   `gorm:"primaryKey;autoIncrement"`
-	Channel     string `gorm:"index"`
-	Username    string
-	Display     string `gorm:"size:32"`
-	Color       string `gorm:"size:16"`
-	RankText    string `gorm:"size:64"`
-	Text        string `gorm:"size:800"`
-	ImageID     string `gorm:"size:64"`
-	AvatarURL   string `gorm:"size:300"`
-	IsAdmin     bool
-	TrustLevel  int
-	Team        string `gorm:"size:16"`
+	ID           uint   `gorm:"primaryKey;autoIncrement"`
+	Channel      string `gorm:"index"`
+	Username     string
+	Display      string `gorm:"size:32"`
+	Color        string `gorm:"size:16"`
+	RankText     string `gorm:"size:64"`
+	Text         string `gorm:"size:800"`
+	ImageID      string `gorm:"size:64"`
+	AvatarURL    string `gorm:"size:300"`
+	IsAdmin      bool
+	TrustLevel   int
+	Team         string `gorm:"size:16"`
 	ReplyID      uint
 	ReplyText    string `gorm:"size:80"`
 	ReplyColor   string `gorm:"size:16"`
 	ReplyDisplay string `gorm:"size:32"`
 	ReplyImage   bool
+	EditedAt     int64 // non-zero = the text was edited
 	CreatedAt    int64 `gorm:"index"`
 }
 
 // DM is one private message between two users.
 type DM struct {
-	ID         uint   `gorm:"primaryKey;autoIncrement"`
-	Sender     string `gorm:"index"`
-	Receiver   string `gorm:"index"`
-	Username   string
-	Display    string `gorm:"size:32"`
-	Color      string `gorm:"size:16"`
-	RankText   string `gorm:"size:64"`
-	Text       string `gorm:"size:800"`
-	ImageID    string `gorm:"size:64"`
-	AvatarURL  string `gorm:"size:300"`
-	IsAdmin    bool
-	TrustLevel int
-	Team       string `gorm:"size:16"`
+	ID           uint   `gorm:"primaryKey;autoIncrement"`
+	Sender       string `gorm:"index"`
+	Receiver     string `gorm:"index"`
+	Username     string
+	Display      string `gorm:"size:32"`
+	Color        string `gorm:"size:16"`
+	RankText     string `gorm:"size:64"`
+	Text         string `gorm:"size:800"`
+	ImageID      string `gorm:"size:64"`
+	AvatarURL    string `gorm:"size:300"`
+	IsAdmin      bool
+	TrustLevel   int
+	Team         string `gorm:"size:16"`
 	ReplyID      uint
 	ReplyText    string `gorm:"size:80"`
 	ReplyColor   string `gorm:"size:16"`
 	ReplyDisplay string `gorm:"size:32"`
 	ReplyImage   bool
+	EditedAt     int64 // non-zero = the text was edited
 	CreatedAt    int64 `gorm:"index"`
 }
 
@@ -100,16 +106,38 @@ type Image struct {
 
 // RoomRow is a chat room. Seeded with the 12 classic rooms at first boot;
 // admins can create or delete rooms from the panel.
+//
+// User-created rooms use Type "ugroup" (members talk) or "uchannel"
+// (only the owner and room admins post, everyone else reads).
+//
+//	Owner  — username of the creator
+//	Link   — public @id (uniqueness is enforced in code, see linkTaken),
+//	         used in join links /chat#/join/<link>
+//	Public — false = join only through the owner / an invite link
 type RoomRow struct {
 	ID       string `gorm:"primaryKey;size:60"`
 	Name     string `gorm:"size:80"`
 	Desc     string `gorm:"size:160"`
 	Image    string `gorm:"size:300"`
-	Type     string `gorm:"size:20"` // announcement / public / account / team / layer
+	Type     string `gorm:"size:20"` // announcement / public / account / team / layer / ugroup / uchannel
 	Team     string `gorm:"size:16"`
 	Level    int
 	Category string `gorm:"size:16"` // channel / group
 	Sort     int
+	Owner    string `gorm:"size:32;index"`
+	Link     string `gorm:"size:40;index"` // uniqueness enforced in code
+	Public   bool
+}
+
+// RoomMember is one user inside a user-created room.
+// Role is "owner", "admin" or "member"; Muted silences one member.
+type RoomMember struct {
+	ID       uint   `gorm:"primaryKey;autoIncrement"`
+	RoomID   string `gorm:"size:60;uniqueIndex:idx_room_user"`
+	Username string `gorm:"size:32;uniqueIndex:idx_room_user"`
+	Role     string `gorm:"size:12;default:member"` // owner / admin / member
+	Muted    bool
+	JoinedAt int64
 }
 
 // Post is a blog post. This replaces the old remote a.json completely.
@@ -196,6 +224,7 @@ func openStore() {
 		&User{}, &Session{}, &Message{}, &DM{}, &Image{},
 		&Post{}, &Comment{}, &ViewRow{}, &Visitor{}, &BanRow{},
 		&DisplayName{}, &AvatarURLRow{}, &AvatarImageRow{}, &RoomRow{},
+		&RoomMember{},
 	}
 	if err := db.AutoMigrate(tables...); err != nil {
 		log.Fatal("cannot migrate database: ", err)
@@ -219,7 +248,7 @@ func seedRootUser() {
 		PasswordHash: hashPassword(rootPassword()),
 		Team:         "RED",
 		Rank:         int(RankGhostPrime),
-		Admin:        true, CanPost: true, CanManage: true,
+		Admin:        true, CanPost: true, CanManage: true, CanCreateGroup: true,
 		Display:    RootUsername,
 		TrustLevel: 4,
 	}

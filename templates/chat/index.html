@@ -106,6 +106,12 @@ button{cursor:pointer;border:none;background:none;color:inherit}
 .channel-desc{font-size:9px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .unread-badge{background:var(--accent);color:#fff;font-size:9px;padding:1px 6px;border-radius:8px;
   font-family:'Orbitron',monospace;font-weight:700;min-width:18px;text-align:center}
+.msg-edited{opacity:.55;font-size:9px;margin-inline-start:4px}
+.row-item{display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:7px 10px;border:1px solid var(--border);border-radius:10px;margin-bottom:6px;background:var(--panel2)}
+.row-item .row-title{font-size:11px}
+.pill{border:1px solid var(--border);border-radius:10px;padding:0 6px;font-size:9px;color:var(--muted)}
+.pill.on{color:var(--accent2);border-color:var(--accent2)}
 .channel-badge{background:linear-gradient(135deg,#ffb800,#ff7a00);color:#000;font-size:8px;
   padding:1px 6px;border-radius:6px;font-family:'Orbitron',monospace;font-weight:900;letter-spacing:1px}
 
@@ -531,7 +537,7 @@ button{cursor:pointer;border:none;background:none;color:inherit}
     <div class="section-title"><span>📢 CHANNEL</span></div>
     <div id="channel-list"></div>
 
-    <div class="section-title"><span>👥 GROUPS</span></div>
+    <div class="section-title"><span>👥 GROUPS</span><button id="create-group-btn" style="display:none" onclick="openCreateGroup()" title="New group or channel">➕</button></div>
     <div id="group-list"></div>
 
     <div class="section-title">
@@ -574,6 +580,14 @@ button{cursor:pointer;border:none;background:none;color:inherit}
         <div class="reply-bar-text" id="reply-bar-text"></div>
       </div>
       <button class="reply-bar-close" onclick="cancelReply()">✕</button>
+    </div>
+
+    <div class="reply-bar" id="edit-bar" style="display:none">
+      <div class="reply-bar-left">
+        <div class="reply-bar-label">✎ EDIT MESSAGE</div>
+        <div class="reply-bar-text" id="edit-bar-text"></div>
+      </div>
+      <button class="reply-bar-close" onclick="cancelEdit()">✕</button>
     </div>
 
     <div id="announce-notice" style="display:none">🔒 ANNOUNCEMENT CHANNEL — READ ONLY (L1 admins only can post)</div>
@@ -744,6 +758,80 @@ button{cursor:pointer;border:none;background:none;color:inherit}
   </div>
 </div>
 
+<div class="modal-overlay" id="group-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <span>➕ NEW GROUP / CHANNEL</span>
+      <button onclick="closeCreateGroup()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>Type</label>
+        <div class="modal-btns" style="margin:0">
+          <button id="kind-group" class="primary" onclick="setGroupKind('group')">👥 Group</button>
+          <button id="kind-channel" onclick="setGroupKind('channel')">📣 Channel</button>
+        </div>
+        <div class="modal-hint">Group = everyone talks · Channel = only you and your room admins broadcast.</div>
+      </div>
+      <div class="field">
+        <label>Name</label>
+        <input id="cg-name" placeholder="Room name" maxlength="80" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>Public @id</label>
+        <input id="cg-link" placeholder="my_room" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <div class="modal-hint">a-z 0-9 and _ (5 to 40 chars). Invite link: /chat#/join/&lt;@id&gt;</div>
+      </div>
+      <div class="field">
+        <label>Description</label>
+        <input id="cg-desc" placeholder="What is this room about?" maxlength="160" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>Privacy</label>
+        <select id="cg-public"><option value="1">🌐 Public — anyone can join</option><option value="0">🔒 Private — invite link only</option></select>
+      </div>
+      <div class="modal-btns">
+        <button onclick="closeCreateGroup()">Cancel</button>
+        <button class="primary" onclick="submitCreateGroup()">Create</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="room-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <span id="room-modal-title">⚙ MANAGE ROOM</span>
+      <button onclick="closeRoomManage()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>Invite & settings</label>
+        <div class="modal-btns" style="margin:0">
+          <button class="primary" onclick="copyJoinLink()">🔗 Copy invite link</button>
+          <button onclick="toggleRoomEdit()">✎ Settings</button>
+        </div>
+      </div>
+      <div id="room-settings" style="display:none">
+        <div class="field"><label>Name</label><input id="rm-name" maxlength="80" autocomplete="off"></div>
+        <div class="field"><label>Description</label><input id="rm-desc" maxlength="160" autocomplete="off"></div>
+        <div class="field">
+          <label>Privacy</label>
+          <select id="rm-public"><option value="1">🌐 Public — anyone can join</option><option value="0">🔒 Private — invite link only</option></select>
+        </div>
+        <div class="modal-btns"><button class="primary" onclick="saveRoomSettings()">Save settings</button></div>
+      </div>
+      <div class="field">
+        <label>Members</label>
+        <div id="room-member-list"><div class="modal-hint">Loading…</div></div>
+      </div>
+      <div class="modal-btns">
+        <button style="background:var(--danger)" onclick="deleteCurrentRoom()">🗑 Delete room</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="confirm-overlay">
   <div class="confirm-card">
     <div class="confirm-icon" id="confirm-icon">⚠</div>
@@ -775,6 +863,9 @@ let ws = null, me = null;
 let typingTimer = null, reconnectTimer = null, lastTypingSent = 0;
 let logoutStep = 0, intentionalClose = false;
 let replyingTo = null;
+let editingMsg = null;          // {id, target} while a message is being edited
+let managingRoom = null;        // room id while the manage modal is open
+let groupKind = 'group';
 let currentView = { type: 'room', id: 'negotiation' };
 let rooms = [], stickers = [];
 let messagesByRoom = {}, dmHistory = {}, dmUnread = {};
@@ -825,6 +916,7 @@ function enterChat(){
   applyMe();
   if(me.admin || me.can_post || me.can_manage) $('panel-fab').classList.add('show');
   if(me.admin) $('admin-fab').classList.add('show');
+  if(me.can_create_group) $('create-group-btn').style.display = '';
   if(me.can_monitor){
     $('monitor-fab').classList.add('show');
   }
@@ -1216,6 +1308,12 @@ function handle(d){
       }
       renderSidebarRooms(); renderDMList(); renderStickers();
       updateHeader(); renderCurrentView();
+      // A join link (/chat#/join/<@id>) was opened — join that room now.
+      const joinMatch = location.hash.match(/^#\/join\/([A-Za-z0-9_]+)/);
+      if(joinMatch){
+        history.replaceState(null, '', '/chat');
+        ws.send(JSON.stringify({type:'join_room', link: joinMatch[1].toLowerCase()}));
+      }
       if(me.can_monitor){
         $('monitor-fab').classList.add('show');
         if(monitorOpen){
@@ -1306,6 +1404,86 @@ function handle(d){
       applyMe(); renderSidebarRooms(); updateHeader();
       toast(`Trust level: L${d.trust_level}`, 'ok');
       break;
+    case 'rooms': {
+      rooms = d.rooms;
+      const view = currentView.type === 'room'
+        ? rooms.find(r => r.id === currentView.id) : null;
+      if(currentView.type === 'room' && (!view || !view.accessible)){
+        const first = rooms.find(r => r.accessible);
+        if(first) currentView = { type:'room', id: first.id };
+      }
+      renderSidebarRooms(); updateHeader(); renderCurrentView();
+      break;
+    }
+
+    case 'group_created':
+      toast(`✅ Created — invite: /chat#/join/${d.link}`, 'ok');
+      closeCreateGroup();
+      break;
+
+    case 'room_joined': {
+      if(!messagesByRoom[d.room_id]) messagesByRoom[d.room_id] = [];
+      messagesByRoom[d.room_id] = d.history;
+      switchRoom(d.room_id);
+      toast('Joined', 'ok');
+      break;
+    }
+
+    case 'room_left':
+      if(currentView.type === 'room' && currentView.id === d.room_id){
+        const first = rooms.find(r => r.accessible);
+        if(first) switchRoom(first.id);
+      }
+      break;
+
+    case 'room_members':
+      if(managingRoom === d.room_id) renderRoomMembers(d.members);
+      break;
+
+    case 'room_updated':
+      toast('Room updated', 'ok');
+      closeRoomManage();
+      break;
+
+    case 'room_deleted':
+      toast('Room deleted', 'ok');
+      closeRoomManage();
+      break;
+
+    case 'muted_state':
+      if(currentView.type === 'room' && currentView.id === d.room_id){
+        $('input').disabled = !!d.muted;
+        $('input').placeholder = d.muted ? '🔇 You are muted here' : 'Type a message...';
+      }
+      break;
+
+    case 'message_edited': {
+      const et = Number(d.edited_at);
+      if(d.target === 'dm'){
+        Object.keys(dmHistory).forEach(k => {
+          dmHistory[k].forEach(m => { if(m.id === Number(d.id)){ m.text = d.text; m.edited_at = et; } });
+        });
+        if(currentView.type === 'dm') renderCurrentView();
+      } else {
+        (messagesByRoom[d.channel] || []).forEach(m => { if(m.id === Number(d.id)){ m.text = d.text; m.edited_at = et; } });
+        if(currentView.type === 'room' && currentView.id === d.channel) renderCurrentView();
+      }
+      break;
+    }
+
+    case 'message_deleted': {
+      const delId = Number(d.id);
+      if(d.target === 'dm'){
+        Object.keys(dmHistory).forEach(k => { dmHistory[k] = dmHistory[k].filter(m => m.id !== delId); });
+        if(currentView.type === 'dm') renderCurrentView();
+      } else {
+        messagesByRoom[d.channel] = (messagesByRoom[d.channel] || []).filter(m => m.id !== delId);
+        const el = document.querySelector(`[data-msg-id="${delId}"]`);
+        if(el) el.remove();
+      }
+      break;
+    }
+
     case 'admin_ok': toast(d.text, 'ok'); break;
     case 'error': toast(d.text, 'err'); break;
     case 'server_stats':
@@ -1367,12 +1545,18 @@ function renderSidebarRooms(){
       : (r.category === 'channel' ? '📢' : '#' + (r.name||'?').charAt(0));
     const announceTag = r.category === 'channel'
       ? '<span class="channel-badge">CHANNEL</span>' : '';
+    const roleTag = r.my_role === 'owner'
+      ? '<span class="channel-badge" style="color:var(--accent)">OWNER</span>'
+      : r.my_role === 'admin' ? '<span class="channel-badge">ADMIN</span>' : '';
     div.innerHTML = `
       <div class="channel-icon">${icon}</div>
       <div class="channel-info">
-        <div class="channel-name">${esc(r.name)} ${announceTag}</div>
-        <div class="channel-desc">${esc(r.desc)}</div>
+        <div class="channel-name">${esc(r.name)} ${announceTag}${roleTag}</div>
+        <div class="channel-desc">${r.link ? '@' + esc(r.link) : esc(r.desc)}</div>
       </div>
+      ${r.can_manage_room
+        ? `<button class="msg-act" title="Manage" onclick="event.stopPropagation();openRoomManage('${r.id}')">⚙</button>`
+        : ''}
       ${!r.accessible ? '<span style="color:var(--muted);font-size:12px">🔒</span>' : ''}
     `;
     div.onclick = () => {
@@ -1385,7 +1569,7 @@ function renderSidebarRooms(){
 }
 function switchRoom(rid){
   currentView = { type:'room', id: rid };
-  cancelReply();
+  cancelReply(); cancelEdit();
   updateHeader(); renderSidebarRooms(); renderDMList(); renderCurrentView();
   toggleSidebar(false);
 }
@@ -1410,16 +1594,22 @@ function updateHeader(){
     } else {
       $('ch-icon').textContent = r.category === 'channel' ? '📢' : '#' + r.name.charAt(0);
     }
-    if(r.type === 'announcement' && !r.can_post){
+    if(r.type === 'uchannel' && !r.can_post){
       noticeEl.style.display = 'block';
+      noticeEl.textContent = '📣 BROADCAST CHANNEL — only the owner and room admins post';
+      $('input').disabled = true;
+      $('input').placeholder = '📣 Read-only channel';
+    } else if(r.type === 'announcement' && !r.can_post){
+      noticeEl.style.display = 'block';
+      noticeEl.textContent = '📢 ANNOUNCEMENT CHANNEL — L1 admins only';
       $('input').disabled = true;
       $('input').placeholder = '🔒 Read-only channel';
     } else {
       noticeEl.style.display = 'none';
       if(!me.muted) $('input').disabled = false;
     }
-    if(r.type === 'announcement' && r.can_post){
-      noticeEl.textContent = '📢 YOU CAN POST — L1 channel';
+    if((r.type === 'announcement' || r.type === 'uchannel') && r.can_post){
+      noticeEl.textContent = '📣 YOU CAN POST HERE';
       noticeEl.style.display = 'block';
     }
   } else {
@@ -1523,11 +1713,15 @@ function renderMessage(m){
   }
 
   const isSticker = m.text && m.text.length <= 2 && stickers.includes(m.text);
+  const editedTag = m.edited_at ? '<span class="msg-edited">(edited)</span>' : '';
   const textHTML = m.text
-    ? `<div class="msg-text${isSticker ? ' sticker' : ''}">${esc(m.text)}</div>` : '';
+    ? `<div class="msg-text${isSticker ? ' sticker' : ''}">${esc(m.text)}${editedTag}</div>`
+    : '';
 
   let actions = `<button class="msg-act" onclick="startReply(${m.id})" title="Reply">↩</button>`;
-  if(me && me.admin)
+  if(m.text && me && m.user === me.username)
+    actions += `<button class="msg-act" onclick="startEdit(${m.id})" title="Edit">✎</button>`;
+  if(me && (me.admin || m.user === me.username))
     actions += `<button class="msg-act danger" onclick="deleteMsg(${m.id})" title="Delete">🗑</button>`;
 
   div.innerHTML = `
@@ -1586,6 +1780,11 @@ function sendMessage(e){
   const text = input.value.trim();
   if(!text || !ws || ws.readyState !== 1) return;
 
+  if(editingMsg){
+    ws.send(JSON.stringify({type:'edit_message', message_id: editingMsg.id,
+      target: editingMsg.target, text}));
+    input.value = ''; cancelEdit(); return;
+  }
   if(currentView.type === 'room'){
     const payload = {type:'message', text, channel: currentView.id};
     if(replyingTo) payload.reply_to = replyingTo.id;
@@ -1694,6 +1893,14 @@ async function sendImageFile(file){
     cancelReply(); toast('Sent', 'ok');
   } catch(err){ toast(err.message || 'Error', 'err'); }
 }
+function readRawFile(file){
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => resolve({ data: e.target.result.split(',')[1], mime: file.type });
+    reader.onerror = () => reject(new Error('File error'));
+    reader.readAsDataURL(file);
+  });
+}
 function resizeImage(file, maxDim = 900, quality = 0.82){
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -1719,7 +1926,9 @@ function resizeImage(file, maxDim = 900, quality = 0.82){
   });
 }
 async function uploadImage(file, kind){
-  const { data, mime } = await resizeImage(file);
+  const { data, mime } = file.type === 'image/gif'
+    ? await readRawFile(file)   // GIFs must keep their animation frames
+    : await resizeImage(file);
   const res = await fetch('/api/upload', {
     method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({ token: me.token, data, mime, kind })
@@ -1827,12 +2036,133 @@ function adm(action){
   ws.send(JSON.stringify(payload));
 }
 function deleteMsg(id){
-  if(!me || !me.admin) return;
-  if(currentView.type === 'room'){
-    ws.send(JSON.stringify({type:'admin', action:'delete_msg', msg_id:id, channel: currentView.id}));
-  } else {
-    ws.send(JSON.stringify({type:'admin', action:'delete_dm', msg_id:id}));
+  if(!me) return;
+  const target = currentView.type === 'dm' ? 'dm' : 'message';
+  ws.send(JSON.stringify({type:'delete_message', message_id:id, target}));
+}
+
+// ================= EDIT MESSAGE =================
+function startEdit(id){
+  const m = msgCache.get(id);
+  if(!m || !m.text || m.user !== me.username) return;
+  editingMsg = { id, target: currentView.type === 'dm' ? 'dm' : 'message' };
+  $('edit-bar-text').textContent = m.text;
+  $('reply-bar').style.display = 'none';
+  $('edit-bar').style.display = 'flex';
+  const input = $('input');
+  input.value = m.text;
+  input.focus();
+}
+function cancelEdit(){
+  editingMsg = null;
+  $('edit-bar').style.display = 'none';
+}
+
+// ================= CREATE GROUP / CHANNEL =================
+function openCreateGroup(){
+  if(!me || !me.can_create_group){ toast('🚫 اجازه ساخت گروه ندارید', 'err'); return; }
+  $('group-modal').classList.add('show');
+  $('cg-name').value = ''; $('cg-link').value = ''; $('cg-desc').value = '';
+  $('cg-public').value = '1';
+  setGroupKind('group');
+}
+function closeCreateGroup(){ $('group-modal').classList.remove('show'); }
+function setGroupKind(kind){
+  groupKind = kind;
+  $('kind-group').classList.toggle('primary', kind === 'group');
+  $('kind-channel').classList.toggle('primary', kind === 'channel');
+}
+function submitCreateGroup(){
+  const name = $('cg-name').value.trim();
+  const link = $('cg-link').value.trim().toLowerCase();
+  if(!name){ toast('Name required', 'err'); return; }
+  if(!/^[a-z0-9_]{5,40}$/.test(link)){
+    toast('@id must be 5-40 chars: a-z 0-9 _', 'err'); return;
   }
+  ws.send(JSON.stringify({type:'create_group', name, kind: groupKind, link,
+    desc: $('cg-desc').value.trim(), public: $('cg-public').value === '1'}));
+}
+
+// ================= MANAGE ROOM =================
+function openRoomManage(roomID){
+  managingRoom = roomID;
+  const r = rooms.find(x => x.id === roomID);
+  $('room-modal-title').textContent = '⚙ MANAGE — ' + (r ? r.name : roomID);
+  $('room-settings').style.display = 'none';
+  if(r){
+    $('rm-name').value = r.name || '';
+    $('rm-desc').value = r.desc || '';
+    $('rm-public').value = r.public === false ? '0' : '1';
+  }
+  $('room-member-list').innerHTML = '<div class="modal-hint">Loading…</div>';
+  $('room-modal').classList.add('show');
+  ws.send(JSON.stringify({type:'room_members', room_id: roomID}));
+}
+function closeRoomManage(){ managingRoom = null; $('room-modal').classList.remove('show'); }
+function renderRoomMembers(members){
+  const box = $('room-member-list');
+  box.innerHTML = '';
+  (members || []).forEach(m => {
+    const row = document.createElement('div');
+    row.className = 'row-item';
+    const roleBadge = m.role === 'owner'
+      ? '<span class="pill on">owner</span>'
+      : m.role === 'admin' ? '<span class="pill on">admin</span>'
+      : '<span class="pill">member</span>';
+    const muteBadge = m.muted ? '<span class="pill" style="color:var(--danger)">muted</span>' : '';
+    row.innerHTML =
+      `<div class="row-title" style="color:${m.color || 'var(--text)'}">${esc(m.display || m.username)} ` +
+      `<span class="row-meta mono" style="display:inline">@${esc(m.username)}</span> ${roleBadge}${muteBadge}</div>`;
+    const actions = document.createElement('div');
+    actions.className = 'row-actions';
+    const meRole = (rooms.find(x => x.id === managingRoom) || {}).my_role;
+    const isOwner = meRole === 'owner' || me.admin;
+    if(isOwner && m.role !== 'owner'){
+      const promote = document.createElement('button');
+      promote.className = 'gray';
+      promote.textContent = m.role === 'admin' ? '⬇ demote' : '⬆ admin';
+      promote.onclick = () => ws.send(JSON.stringify({type:'room_set_role', room_id: managingRoom,
+        username: m.username, role: m.role === 'admin' ? 'member' : 'admin'}));
+      actions.append(promote);
+    }
+    if(m.role !== 'owner' && m.username !== me.username){
+      const kick = document.createElement('button');
+      kick.className = 'danger'; kick.textContent = 'kick';
+      kick.onclick = () => ws.send(JSON.stringify({type:'room_kick', room_id: managingRoom, username: m.username}));
+      actions.append(kick);
+      const r = rooms.find(x => x.id === managingRoom);
+      if(r && r.type === 'ugroup'){
+        const mute = document.createElement('button');
+        mute.className = 'gray'; mute.textContent = m.muted ? 'unmute' : 'mute';
+        mute.onclick = () => ws.send(JSON.stringify({type: m.muted ? 'room_unmute' : 'room_mute',
+          room_id: managingRoom, username: m.username}));
+        actions.append(mute);
+      }
+    }
+    row.append(actions);
+    box.appendChild(row);
+  });
+}
+function copyJoinLink(){
+  const r = rooms.find(x => x.id === managingRoom);
+  if(!r || !r.link) return;
+  const url = location.origin + '/chat#/join/' + r.link;
+  (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject())
+    .then(() => toast('🔗 ' + url, 'ok'))
+    .catch(() => toast('🔗 ' + url, 'ok'));
+}
+function toggleRoomEdit(){
+  const box = $('room-settings');
+  box.style.display = box.style.display === 'none' ? 'block' : 'none';
+}
+function saveRoomSettings(){
+  ws.send(JSON.stringify({type:'room_update', room_id: managingRoom,
+    name: $('rm-name').value.trim(), desc: $('rm-desc').value.trim(),
+    public: $('rm-public').value === '1'}));
+}
+function deleteCurrentRoom(){
+  if(!confirm('Delete this room and ALL its messages?')) return;
+  ws.send(JSON.stringify({type:'room_delete', room_id: managingRoom}));
 }
 
 // ================= TOAST =================
@@ -1869,6 +2199,8 @@ document.addEventListener('keydown', e => {
     if($('lightbox').classList.contains('show')) closeLightbox();
     if($('settings-modal').classList.contains('show')) closeSettings();
     if($('dm-modal').classList.contains('show')) closeNewDM();
+    if($('group-modal').classList.contains('show')) closeCreateGroup();
+    if($('room-modal').classList.contains('show')) closeRoomManage();
     if(replyingTo) cancelReply();
     if($('sticker-panel').classList.contains('open')) toggleStickers();
     if(monitorOpen) toggleMonitor();

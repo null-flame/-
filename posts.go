@@ -281,8 +281,10 @@ func handleAdminPostCreate(w http.ResponseWriter, r *http.Request) {
 		Content: in.Content, Cover: in.Cover,
 		Author: user.Username, // real author, straight from the session
 		Team:   user.Team,
-		Rank:   in.Rank, Date: in.Date,
-		Tags: strings.Join(in.Tags, ","), Featured: in.Featured,
+		// Rank/Team are always the author's own — the panel never sends them.
+		Rank:   rankLabel(user.Team, Rank(user.Rank)),
+		Date:   in.Date,
+		Tags:   strings.Join(in.Tags, ","), Featured: in.Featured,
 	}
 	if err := db.Create(&p).Error; err != nil {
 		jsonError(w, 500, "ذخیره ناموفق بود")
@@ -316,7 +318,7 @@ func handleAdminPostUpdate(w http.ResponseWriter, r *http.Request) {
 	p.Excerpt = in.Excerpt
 	p.Content = in.Content
 	p.Cover = in.Cover
-	p.Rank = in.Rank
+	p.Rank = rankLabel(user.Team, Rank(user.Rank))
 	p.Date = in.Date
 	p.Tags = strings.Join(in.Tags, ",")
 	p.Featured = in.Featured

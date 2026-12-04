@@ -134,3 +134,126 @@ func TestPanelDelegation(t *testing.T) {
 		t.Fatal("room deletion failed")
 	}
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Tests for the Telegram-like layer: user groups & channels, roles,
+//  joining by public @link, message editing and deletion.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// callGroup runs one fake WS action directly against its handler.
+// (The WS loop only dispatches; these handlers take the same inputs.)
+func callGroup(live *LiveSession, data map[string]any) map[string]any {
+	// Drain whatever the handler answers into the session queue.
+	switch data["type"] {
+	case "create_group":
+		handleCreateGroup(live, data)
+	case "join_room":
+		handleJoinRoom(live, data)
+	case "edit_message":
+		handleEditMessage(live, data)
+	case "delete_message":
+		handleDeleteMessage(live, data)
+	}
+	drain := <-live.Send
+	var out map[string]any
+	_ = json.Unmarshal(drain, &out)
+	return out
+}
+
+func TestUserGroupsAndChannels(t *testing.T) {
+	os.Setenv("GHOST_ROOT_PASSWORD", "test-password")
+	openStore()
+	buildRouter()
+
+	root := &User{Username: RootUsername, Admin: true, Rank: 8, Team: "RED"}
+	member := &User{Username: "grp_member", Rank: 3, Team: "RED"}
+	db.Create(member)
+	outsider := &User{Username: "grp_outsider", Rank: 3}
+	db.Create(outsider)
+
+	liveRoot := &LiveSession{Token: "t-root", Username: root.Username, User: root, Trust: 4, Send: make(chan []byte, 32)}
+	liveMember := &LiveSession{Token: "t-member", Username: member.Username, User: member, Trust: 4, Send: make(chan []byte, 32)}
+	liveOutsider := &LiveSession{Token: "t-out", Username: outsider.Username, User: outsider, Trust: 0, Send: make(chan []byte, 32)}
+
+	// An account without can_create_group is refused.
+	noPerm := &User{Username: "grp_noperm", Rank: 3}
+	res := callGroup(&LiveSession{Token: "t-np", Username: noPerm.Username, User: noPerm, Send: make(chan []byte, 8)},
+		map[string]any{"type": "create_group", "name": "X", "kind": "group", "link": "noperm_grp"})
+	if res["type"] == "group_created" {
+		t.Fatal("user without can_create_group must not create groups")
+	}
+
+	// Root creates a public group with a valid @link.
+	res = callGroup(liveRoot, map[string]any{"type": "create_group", "name": "Ops Room", "kind": "group", "link": "ops_room", "public": true})
+	if res["type"] != "group_created" {
+		t.Fatalf("create group failed: %v", res)
+	}
+	if roomByID("u_ops_room") == nil || roomMemberRole("u_ops_room", root.Username) != "owner" {
+		t.Fatal("room cache or owner role missing after create")
+	}
+
+	// The @link must be unique.
+	res = callGroup(liveMember, map[string]any{"type": "create_group", "name": "Copycat", "kind": "group", "link": "ops_room"})
+	if res["type"] == "group_created" {
+		t.Fatal("duplicate @link must be refused")
+	}
+
+	// A public group can be joined by link.
+	res = callGroup(liveMember, map[string]any{"type": "join_room", "link": "ops_room"})
+	if res["type"] != "room_joined" || roomMemberRole("u_ops_room", member.Username) != "member" {
+		t.Fatalf("join by link failed: %v", res)
+	}
+
+	// Private channel: only the owner (root) broadcasts; member only reads.
+	res = callGroup(liveRoot, map[string]any{"type": "create_group", "name": "News", "kind": "channel", "link": "news_feed"})
+	if res["type"] != "group_created" {
+		t.Fatalf("create channel failed: %v", res)
+	}
+	if userCanPost(member, 4, "u_news_feed") {
+		t.Fatal("plain member must not broadcast in a channel")
+	}
+	if !userCanPost(root, 4, "u_news_feed") {
+		t.Fatal("owner must be able to broadcast in a channel")
+	}
+
+	// Only the owner promotes; a plain member cannot.
+	liveRoot2 := liveRoot
+	handleRoomSetRole(liveRoot2, map[string]any{"type": "room_set_role", "room_id": "u_ops_room", "username": member.Username, "role": "admin"})
+	if roomMemberRole("u_ops_room", member.Username) != "admin" {
+		t.Fatal("owner promotion failed")
+	}
+	handleRoomSetRole(liveMember, map[string]any{"type": "room_set_role", "room_id": "u_ops_room", "username": outsider.Username, "role": "admin"})
+	if roomMemberRole("u_ops_room", outsider.Username) == "admin" {
+		t.Fatal("non-owner must not promote")
+	}
+
+	// Mute: muted members cannot post in a ugroup.
+	handleRoomMute(liveRoot2, map[string]any{"type": "room_mute", "room_id": "u_ops_room", "username": outsider.Username}, false)
+	// outsider is not a member of the public group; join first, then mute.
+	handleJoinRoom(liveOutsider, map[string]any{"type": "join_room", "room_id": "u_ops_room"})
+	handleRoomMute(liveRoot2, map[string]any{"type": "room_mute", "room_id": "u_ops_room", "username": outsider.Username}, true)
+	if userCanPost(outsider, 0, "u_ops_room") {
+		t.Fatal("muted member must not post")
+	}
+
+	// Edit + delete: only the author (or managers) may.
+	msg := Message{Channel: "u_ops_room", Username: member.Username, Display: "m", Text: "hello", CreatedAt: 1}
+	db.Create(&msg)
+	handleEditMessage(liveMember, map[string]any{"type": "edit_message", "message_id": float64(msg.ID), "text": "edited!"})
+	var edited Message
+	db.First(&edited, "id = ?", msg.ID)
+	if edited.Text != "edited!" || edited.EditedAt == 0 {
+		t.Fatal("author edit failed")
+	}
+	handleEditMessage(liveOutsider, map[string]any{"type": "edit_message", "message_id": float64(msg.ID), "text": "hack"})
+	db.First(&edited, "id = ?", msg.ID)
+	if edited.Text != "edited!" {
+		t.Fatal("non-author must not edit")
+	}
+	handleDeleteMessage(liveMember, map[string]any{"type": "delete_message", "message_id": float64(msg.ID)})
+	var count int64
+	db.Model(&Message{}).Where("id = ?", msg.ID).Count(&count)
+	if count != 0 {
+		t.Fatal("author delete failed")
+	}
+}

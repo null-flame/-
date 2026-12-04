@@ -101,6 +101,7 @@ func userRowForPanel(u *User) map[string]any {
 	return map[string]any{
 		"username": u.Username, "team": u.Team, "rank": u.Rank,
 		"admin": u.Admin, "can_post": u.CanPost, "can_manage": u.CanManage,
+		"can_create_group": u.CanCreateGroup,
 		"display": u.Display, "trust_level": u.TrustLevel,
 	}
 }
@@ -123,16 +124,17 @@ func handlePanelUsersList(w http.ResponseWriter, r *http.Request) {
 
 // userForm is the shared input of create and update.
 type userForm struct {
-	Token     string `json:"token"`
-	Username  string `json:"username"`
-	Password  string `json:"password"` // on update: empty = keep old password
-	Team      string `json:"team"`
-	Rank      int    `json:"rank"`
-	Trust     int    `json:"trust"`
-	Admin     bool   `json:"admin"`
-	CanPost   bool   `json:"can_post"`
-	CanManage bool   `json:"can_manage"`
-	Display   string `json:"display"`
+	Token          string `json:"token"`
+	Username       string `json:"username"`
+	Password       string `json:"password"` // on update: empty = keep old password
+	Team           string `json:"team"`
+	Rank           int    `json:"rank"`
+	Trust          int    `json:"trust"`
+	Admin          bool   `json:"admin"`
+	CanPost        bool   `json:"can_post"`
+	CanManage      bool   `json:"can_manage"`
+	CanCreateGroup *bool  `json:"can_create_group"` // nil on update = keep current
+	Display        string `json:"display"`
 }
 
 // validateUserForm enforces the delegation rules shared by create/update:
@@ -201,6 +203,11 @@ func handlePanelUserCreate(w http.ResponseWriter, r *http.Request) {
 		Admin: form.Admin, CanPost: form.CanPost, CanManage: form.CanManage,
 		Display: form.Display,
 	}
+	if form.CanCreateGroup != nil {
+		user.CanCreateGroup = *form.CanCreateGroup
+	} else {
+		user.CanCreateGroup = true // default: ON for every new account
+	}
 	if err := db.Create(&user).Error; err != nil {
 		jsonError(w, 500, "ذخیره ناموفق بود")
 		return
@@ -235,6 +242,9 @@ func handlePanelUserUpdate(w http.ResponseWriter, r *http.Request) {
 	target.Admin = form.Admin
 	target.CanPost = form.CanPost
 	target.CanManage = form.CanManage
+	if form.CanCreateGroup != nil {
+		target.CanCreateGroup = *form.CanCreateGroup
+	}
 	if form.Display != "" {
 		target.Display = form.Display
 	}

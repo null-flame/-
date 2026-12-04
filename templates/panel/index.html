@@ -359,6 +359,11 @@
             <select id="u-canmanage"><option value="0">خیر</option><option value="1">بله</option></select>
             <div class="hint">می‌تواند اکانت با رنکِ پایین‌تر بسازد/ویرایش کند — بدون اجازه‌ی دادن ادمین/مدیریت.</div>
           </div>
+          <div>
+            <label>ساخت گروه و کانال (can_create_group)</label>
+            <select id="u-cancreate"><option value="1">بله</option><option value="0">خیر</option></select>
+            <div class="hint">می‌تواند در چت، گروه و کانال شخصی بسازد، ادمین تعیین کند و لینک عمومی بگیرد. پیش‌فرض: بله.</div>
+          </div>
         </div>
         <button onclick="saveUser()">💾 ذخیره اکانت</button>
         <button class="gray" onclick="resetUserForm()">فرم خالی</button>
@@ -626,7 +631,8 @@ async function loadUsers() {
       '<div class="row-title">' + u.display + ' <span class="row-meta mono" style="display:inline">@' + u.username + "</span>" +
       (u.admin ? '<span class="pill on">admin</span>' : "") +
       (u.can_post ? '<span class="pill on">post</span>' : "") +
-      (u.can_manage ? '<span class="pill on">manage</span>' : "") + "</div>" +
+      (u.can_manage ? '<span class="pill on">manage</span>' : "") +
+      (u.can_create_group ? '<span class="pill on">groups</span>' : "") + "</div>" +
       '<div class="row-meta">' + (u.team || "بدون تیم") + " · رنک " + u.rank + " · Trust " + u.trust_level + "</div>";
     const actions = document.createElement("div");
     actions.className = "row-actions";
@@ -658,6 +664,7 @@ function fillUserForm(u) {
   document.getElementById("u-admin").value = u.admin ? "1" : "0";
   document.getElementById("u-canpost").value = u.can_post ? "1" : "0";
   document.getElementById("u-canmanage").value = u.can_manage ? "1" : "0";
+  document.getElementById("u-cancreate").value = (u.can_create_group === false) ? "0" : "1";
   document.getElementById("user-form-title").textContent = "ویرایش اکانت — @" + u.username;
   showTab("accounts");
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -673,6 +680,7 @@ function resetUserForm() {
   document.getElementById("u-rank").value = 1;
   document.getElementById("u-trust").value = 0;
   ["u-admin", "u-canpost", "u-canmanage"].forEach(id => { document.getElementById(id).value = "0"; });
+  document.getElementById("u-cancreate").value = "1";
   document.getElementById("user-form-title").textContent = "ساخت اکانت";
 }
 
@@ -688,6 +696,7 @@ async function saveUser() {
     admin: val("u-admin") === "1",
     can_post: val("u-canpost") === "1",
     can_manage: val("u-canmanage") === "1",
+    can_create_group: val("u-cancreate") === "1",
   };
   const data = await api("/api/admin/users", payload, editingUser ? "PUT" : "POST");
   if (data.ok) {

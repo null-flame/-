@@ -15,10 +15,13 @@ type Room struct {
 	Name     string
 	Desc     string
 	Image    string
-	Type     string // announcement / public / account / team / layer
+	Type     string // announcement / public / account / team / layer / ugroup / uchannel
 	Team     string // only for type "team"
 	Level    int    // only for type "layer"
 	Category string // channel / group
+	Owner    string // only for user-created rooms
+	Link     string // public @id (user-created rooms)
+	Public   bool   // user-created rooms: joinable without invite
 }
 
 // ROOMS is the classic room list used only to SEED the database on the
@@ -76,7 +79,8 @@ func reloadRooms() {
 		rooms = append(rooms, Room{
 			ID: row.ID, Name: row.Name, Desc: row.Desc, Image: row.Image,
 			Type: row.Type, Team: row.Team, Level: row.Level,
-			Category: row.Category,
+			Category: row.Category, Owner: row.Owner,
+			Link: row.Link, Public: row.Public,
 		})
 	}
 	roomCache.Lock()
@@ -202,6 +206,14 @@ func userCanAccess(u *User, trust int, roomID string) bool {
 		return u.Admin || u.Team == room.Team
 	case "layer":
 		return (trust != 0 && trust <= room.Level) || (u.Admin && room.Level <= 4)
+	case "ugroup", "uchannel":
+		if u.Admin {
+			return true
+		}
+		if room.Public {
+			return true
+		}
+		return roomMemberRole(roomID, u.Username) != ""
 	}
 	return false
 }
@@ -211,10 +223,46 @@ func userCanPost(u *User, trust int, roomID string) bool {
 	if !userCanAccess(u, trust, roomID) {
 		return false
 	}
-	if room := roomByID(roomID); room != nil && room.Type == "announcement" {
+	room := roomByID(roomID)
+	if room == nil {
+		return false
+	}
+	switch room.Type {
+	case "announcement":
 		return u.Admin || trust == 1
+	case "uchannel": // channels: only the owner and room admins broadcast
+		role := roomMemberRole(roomID, u.Username)
+		return u.Admin || role == "owner" || role == "admin"
+	case "ugroup": // groups: every member talks, muted members cannot
+		member := roomMember(roomID, u.Username)
+		return u.Admin || (member != nil && !member.Muted)
 	}
 	return true
+}
+
+// ─── Room membership (user-created groups & channels) ──────────────────────────────
+
+// roomMember returns the membership row, or nil when not a member.
+func roomMember(roomID, username string) *RoomMember {
+	var m RoomMember
+	if err := db.First(&m, "room_id = ? AND username = ?", roomID, username).Error; err != nil {
+		return nil
+	}
+	return &m
+}
+
+// roomMemberRole returns "owner" / "admin" / "member", or "" when absent.
+func roomMemberRole(roomID, username string) string {
+	m := roomMember(roomID, username)
+	if m == nil {
+		return ""
+	}
+	return m.Role
+}
+
+// roomRoleOf is the same lookup used by the group handlers.
+func roomRoleOf(username string, roomID string) string {
+	return roomMemberRole(roomID, username)
 }
 
 // displayOf returns the custom nickname or the account display name.
@@ -245,21 +293,24 @@ func userAvatarURL(username string) string {
 // userPayload is the public JSON shape of a user (same as Python).
 func userPayload(u *User, trust int) map[string]any {
 	return map[string]any{
-		"username":    u.Username,
-		"display":     displayOf(u),
-		"rank":        rankLabel(u.Team, Rank(u.Rank)),
-		"color":       rankColor(u.Team),
-		"team":        u.Team,
-		"admin":       u.Admin,
-		"can_post":    u.Admin || u.CanPost,
-		"can_manage":  u.Admin || u.CanManage,
-		"avatar":      userAvatarURL(u.Username),
-		"trust_level": trust,
-		"can_monitor": u.Username == MonitorUser,
+		"username":         u.Username,
+		"display":          displayOf(u),
+		"rank":             rankLabel(u.Team, Rank(u.Rank)),
+		"color":            rankColor(u.Team),
+		"team":             u.Team,
+		"admin":            u.Admin,
+		"can_post":         u.Admin || u.CanPost,
+		"can_manage":       u.Admin || u.CanManage,
+		"can_create_group": u.Admin || u.CanCreateGroup,
+		"avatar":           userAvatarURL(u.Username),
+		"trust_level":      trust,
+		"can_monitor":      u.Username == MonitorUser,
 	}
 }
 
 // roomsForUser builds the room list with per-room access flags.
+// User-created rooms also carry their @link, owner, my role and the
+// manage flag the frontend uses to show or hide the manage button.
 func roomsForUser(u *User, trust int) []map[string]any {
 	rooms := getRooms()
 	out := make([]map[string]any, 0, len(rooms))
@@ -268,12 +319,26 @@ func roomsForUser(u *User, trust int) []map[string]any {
 		if room.Image != "" {
 			image = room.Image
 		}
-		out = append(out, map[string]any{
+		entry := map[string]any{
 			"id": room.ID, "name": room.Name, "desc": room.Desc,
 			"image": image, "type": room.Type, "category": room.Category,
 			"accessible": userCanAccess(u, trust, room.ID),
 			"can_post":   userCanPost(u, trust, room.ID),
-		})
+		}
+		if isUserRoom(&room) {
+			entry["link"] = room.Link
+			entry["owner"] = room.Owner
+			entry["public"] = room.Public
+			role := roomMemberRole(room.ID, u.Username)
+			entry["my_role"] = role
+			entry["can_manage_room"] = u.Admin || role == "owner" || role == "admin"
+		}
+		out = append(out, entry)
 	}
 	return out
+}
+
+// isUserRoom reports whether a room was created by a user (not seeded).
+func isUserRoom(room *Room) bool {
+	return room.Type == "ugroup" || room.Type == "uchannel"
 }

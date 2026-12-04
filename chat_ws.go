@@ -56,6 +56,18 @@ func (h *Hub) get(token string) *LiveSession {
 	return h.sessions[token]
 }
 
+// getByUsername returns the first live session of a username (or nil).
+func (h *Hub) getByUsername(username string) *LiveSession {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, s := range h.sessions {
+		if s.Username == username {
+			return s
+		}
+	}
+	return nil
+}
+
 // forEach runs fn on a snapshot of all sessions.
 func (h *Hub) forEach(fn func(s *LiveSession)) {
 	h.mu.Lock()
@@ -297,6 +309,30 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 			}, room, token)
 		case "ping":
 			hub.sendJSON(live, map[string]any{"type": "pong", "t": now()})
+		case "create_group":
+			handleCreateGroup(live, data)
+		case "join_room":
+			handleJoinRoom(live, data)
+		case "leave_room":
+			handleLeaveRoom(live, data)
+		case "room_members":
+			handleRoomMembers(live, data)
+		case "room_set_role":
+			handleRoomSetRole(live, data)
+		case "room_kick":
+			handleRoomKick(live, data)
+		case "room_mute":
+			handleRoomMute(live, data, true)
+		case "room_unmute":
+			handleRoomMute(live, data, false)
+		case "room_update":
+			handleRoomUpdate(live, data)
+		case "room_delete":
+			handleRoomDelete(live, data)
+		case "edit_message":
+			handleEditMessage(live, data)
+		case "delete_message":
+			handleDeleteMessage(live, data)
 		default:
 			if strings.HasPrefix(msgType, "monitor_") {
 				if !handleMonitorAction(live, data, msgType) {
@@ -590,7 +626,16 @@ func messageJSON(m *Message) map[string]any {
 		"image_id": m.ImageID, "avatar_url": m.AvatarURL,
 		"is_admin": m.IsAdmin, "trust_level": m.TrustLevel, "team": m.Team,
 		"reply_to": replyToJSON(m.ReplyID, m.ReplyDisplay, m.ReplyText, m.ReplyColor, m.ReplyImage),
+		"edited_at": editedOrNull(m.EditedAt),
 	}
+}
+
+// editedOrNull renders the edit timestamp (null when never edited).
+func editedOrNull(ts int64) any {
+	if ts == 0 {
+		return nil
+	}
+	return float64(ts)
 }
 
 // dmJSON is the client-side shape of one private message.
@@ -602,6 +647,7 @@ func dmJSON(d *DM) map[string]any {
 		"text": d.Text, "image_id": d.ImageID, "avatar_url": d.AvatarURL,
 		"is_admin": d.IsAdmin, "trust_level": d.TrustLevel, "team": d.Team,
 		"reply_to": replyToJSON(d.ReplyID, d.ReplyDisplay, d.ReplyText, d.ReplyColor, d.ReplyImage),
+		"edited_at": editedOrNull(d.EditedAt),
 	}
 }
 
