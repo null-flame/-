@@ -106,6 +106,25 @@ button{cursor:pointer;border:none;background:none;color:inherit}
 .channel-desc{font-size:9px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .unread-badge{background:var(--accent);color:#fff;font-size:9px;padding:1px 6px;border-radius:8px;
   font-family:'Orbitron',monospace;font-weight:700;min-width:18px;text-align:center}
+#pin-bar{display:flex;gap:10px;align-items:center;padding:8px 16px;cursor:pointer;
+  background:rgba(255,214,0,.07);border-bottom:1px solid var(--border)}
+#pin-bar .pin-emoji{font-size:16px}
+#pin-bar .pin-label{font-size:9px;color:var(--accent2);letter-spacing:1px}
+#pin-bar .pin-text{font-size:11px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:520px}
+#search-bar{padding:8px 16px;border-bottom:1px solid var(--border);background:var(--panel)}
+#search-bar input{width:100%;background:var(--panel2);border:1px solid var(--border);border-radius:10px;
+  padding:8px 12px;color:var(--text);font-size:12px;outline:none}
+#search-results{max-height:220px;overflow-y:auto;margin-top:6px}
+.search-result{padding:6px 10px;border-radius:8px;cursor:pointer;font-size:11px;display:flex;gap:8px}
+.search-result:hover{background:var(--panel2)}
+.search-result .sr-from{color:var(--accent2);min-width:70px}
+.search-result .sr-text{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rx-chip{display:inline-flex;align-items:center;gap:3px;background:var(--panel2);border:1px solid var(--border);
+  border-radius:12px;padding:1px 8px;font-size:11px;margin:4px 4px 0 0;cursor:pointer}
+.rx-chip.mine{border-color:var(--accent2);color:var(--accent2)}
+.empty-state{margin:auto;text-align:center;color:var(--muted);padding:40px}
+.empty-state .big{font-size:42px;margin-bottom:12px}
+.empty-state .tip{font-size:12px;margin-top:6px}
 .msg-edited{opacity:.55;font-size:9px;margin-inline-start:4px}
 .row-item{display:flex;align-items:center;justify-content:space-between;gap:8px;
   padding:7px 10px;border:1px solid var(--border);border-radius:10px;margin-bottom:6px;background:var(--panel2)}
@@ -542,6 +561,7 @@ button{cursor:pointer;border:none;background:none;color:inherit}
 
     <div class="section-title">
       <span>✉ DIRECT MESSAGES</span>
+      <button onclick="openDM(me.username)" title="Saved Messages">🔖</button>
       <button onclick="promptNewDM()" title="New DM">✚</button>
     </div>
     <div id="dm-list"></div>
@@ -567,7 +587,22 @@ button{cursor:pointer;border:none;background:none;color:inherit}
           <div class="subtitle" id="ch-desc"></div>
         </div>
       </div>
+      <button class="menu-btn" onclick="toggleSearch()" title="Search">🔍</button>
       <div class="status"><span class="pulse"></span> <span id="conn-status">connected</span></div>
+    </div>
+
+    <div id="pin-bar" style="display:none" onclick="jumpToPin()">
+      <span class="pin-emoji">📌</span>
+      <div class="pin-info">
+        <div class="pin-label">Pinned message</div>
+        <div class="pin-text" id="pin-text"></div>
+      </div>
+    </div>
+
+    <div id="search-bar" style="display:none">
+      <input id="search-input" placeholder="Search in this chat…" autocomplete="off"
+             oninput="runSearch()">
+      <div id="search-results"></div>
     </div>
 
     <div id="messages"></div>
@@ -866,8 +901,9 @@ let replyingTo = null;
 let editingMsg = null;          // {id, target} while a message is being edited
 let managingRoom = null;        // room id while the manage modal is open
 let groupKind = 'group';
-let currentView = { type: 'room', id: 'negotiation' };
+let currentView = { type: 'none' };   // 'none' = no chat opened yet
 let rooms = [], stickers = [];
+let pinnedByRoom = {};                // room id -> pinned message (or null)
 let messagesByRoom = {}, dmHistory = {}, dmUnread = {};
 let msgCache = new Map();
 let onlineUsers = [];
@@ -1301,12 +1337,15 @@ function handle(d){
       dmHistory = d.dm_history || {};
       dmUnread = {};
       msgCache.clear();
-      const cur = rooms.find(r => r.id === currentView.id);
-      if(!cur || !cur.accessible){
+      pinnedByRoom = d.pinned || {};
+      const cur = currentView.type === 'room'
+        ? rooms.find(r => r.id === currentView.id) : null;
+      if(currentView.type !== 'dm' && (!cur || !cur.accessible)){
         const first = rooms.find(r => r.accessible);
-        if(first) currentView = { type:'room', id: first.id };
+        currentView = first ? { type:'room', id: first.id } : { type:'none' };
       }
       renderSidebarRooms(); renderDMList(); renderStickers();
+      updatePinBar();
       updateHeader(); renderCurrentView();
       // A join link (/chat#/join/<@id>) was opened — join that room now.
       const joinMatch = location.hash.match(/^#\/join\/([A-Za-z0-9_]+)/);
@@ -1327,6 +1366,7 @@ function handle(d){
       if(!messagesByRoom[rid]) messagesByRoom[rid] = [];
       messagesByRoom[rid].push(d.message);
       msgCache.set(d.message.id, d.message);
+      if(d.message.username !== me.username) vibrate(40);
       if(currentView.type === 'room' && currentView.id === rid){
         renderMessage(d.message); scrollBottom();
       }
@@ -1346,6 +1386,7 @@ function handle(d){
       if(currentView.type === 'dm' && currentView.username === other){
         renderMessage(m); scrollBottom();
       } else if(m.sender !== me.username){
+        vibrate(60);
         toast(`✉ ${m.display}: ${(m.text || '📷 image').slice(0,40)}`, 'ok');
       }
       break;
@@ -1413,6 +1454,31 @@ function handle(d){
         if(first) currentView = { type:'room', id: first.id };
       }
       renderSidebarRooms(); updateHeader(); renderCurrentView();
+      break;
+    }
+
+    case 'message_reactions': {
+      const rxId = Number(d.id);
+      const apply = m => { if(m && m.id === rxId) m.reactions = d.reactions; };
+      if(d.target === 'dm'){
+        Object.values(dmHistory).forEach(list => list.forEach(apply));
+        if(currentView.type === 'dm') renderCurrentView();
+      } else {
+        (messagesByRoom[d.channel] || []).forEach(apply);
+        if(currentView.type === 'room' && currentView.id === d.channel) renderCurrentView();
+      }
+      break;
+    }
+
+    case 'message_pinned': {
+      const rid2 = d.channel;
+      if(d.pinned){
+        const m = (messagesByRoom[rid2] || []).find(x => x.id === Number(d.id));
+        pinnedByRoom[rid2] = m || { id: Number(d.id), text: '', display: '' };
+      } else {
+        pinnedByRoom[rid2] = null;
+      }
+      if(currentView.type === 'room' && currentView.id === rid2) updatePinBar();
       break;
     }
 
@@ -1485,7 +1551,7 @@ function handle(d){
     }
 
     case 'admin_ok': toast(d.text, 'ok'); break;
-    case 'error': toast(d.text, 'err'); break;
+    case 'error': vibrate(120); toast(d.text, 'err'); break;
     case 'server_stats':
       toast(`S:${d.sessions} M:${d.messages} DM:${d.dms} I:${d.images}`, 'ok');
       console.log(d);
@@ -1584,6 +1650,16 @@ function openDM(username){
 
 function updateHeader(){
   const noticeEl = $('announce-notice');
+  if(currentView.type === 'none'){
+    $('ch-name').textContent = 'Ghost Messenger';
+    $('ch-desc').textContent = 'Create a group or channel, or open a DM';
+    $('ch-icon').textContent = '👻';
+    noticeEl.style.display = 'none';
+    $('input').disabled = true;
+    $('input').placeholder = 'Pick a chat to start…';
+    updatePinBar();
+    return;
+  }
   if(currentView.type === 'room'){
     const r = rooms.find(x => x.id === currentView.id);
     if(!r) return;
@@ -1612,6 +1688,7 @@ function updateHeader(){
       noticeEl.textContent = '📣 YOU CAN POST HERE';
       noticeEl.style.display = 'block';
     }
+    updatePinBar();
   } else {
     const un = currentView.username;
     const info = userDirectory[un];
@@ -1629,6 +1706,16 @@ function updateHeader(){
 
 function renderCurrentView(){
   messagesEl.innerHTML = '';
+  if(currentView.type === 'none'){
+    messagesEl.innerHTML = `
+      <div class="empty-state">
+        <div class="big">👻</div>
+        <div>No chats yet — exactly like a fresh Telegram.</div>
+        <div class="tip">Create a group or channel with ➕ in the sidebar,<br>
+        or start a private conversation / save notes in 🔖 Saved Messages.</div>
+      </div>`;
+    return;
+  }
   if(currentView.type === 'room'){
     (messagesByRoom[currentView.id] || []).forEach(m => {
       renderMessage(m); msgCache.set(m.id, m);
@@ -1657,7 +1744,8 @@ function renderDMList(){
     const msgs = dmHistory[un];
     const last = msgs[msgs.length-1];
     const info = userDirectory[un] || {};
-    const display = info.display || un;
+    const isSaved = un === me.username;
+    const display = isSaved ? '🔖 Saved Messages' : (info.display || un);
     const color = info.color || '#9aa4b2';
     const active = currentView.type === 'dm' && currentView.username === un;
     const unread = dmUnread[un] || 0;
@@ -1718,9 +1806,24 @@ function renderMessage(m){
     ? `<div class="msg-text${isSticker ? ' sticker' : ''}">${esc(m.text)}${editedTag}</div>`
     : '';
 
-  let actions = `<button class="msg-act" onclick="startReply(${m.id})" title="Reply">↩</button>`;
+  const target = currentView.type === 'dm' ? 'dm' : 'message';
+  const rx = m.reactions || {};
+  let chips = '';
+  Object.entries(rx).forEach(([emoji, users]) => {
+    const mine = (users || []).includes(me.username);
+    chips += `<span class="rx-chip${mine ? ' mine' : ''}" onclick="sendReact(${m.id},'${emoji}')">${emoji} ${(users||[]).length}</span>`;
+  });
+  const room = currentView.type === 'room' ? rooms.find(x => x.id === currentView.id) : null;
+  const mayPin = target === 'message' && (me.admin || (room && room.can_manage_room));
+
+  let actions = `<button class="msg-act" onclick="sendReact(${m.id},'👍')" title="+1">👍</button>` +
+    `<button class="msg-act" onclick="sendReact(${m.id},'❤️')" title="Heart">❤️</button>` +
+    `<button class="msg-act" onclick="sendReact(${m.id},'🔥')" title="Fire">🔥</button>` +
+    `<button class="msg-act" onclick="startReply(${m.id})" title="Reply">↩</button>`;
   if(m.text && me && m.user === me.username)
     actions += `<button class="msg-act" onclick="startEdit(${m.id})" title="Edit">✎</button>`;
+  if(me && target === 'message' && mayPin)
+    actions += `<button class="msg-act" onclick="togglePin(${m.id})" title="Pin">📌</button>`;
   if(me && (me.admin || m.user === me.username))
     actions += `<button class="msg-act danger" onclick="deleteMsg(${m.id})" title="Delete">🗑</button>`;
 
@@ -1733,7 +1836,7 @@ function renderMessage(m){
         ${adminTag}${lvlTag}
         <span class="msg-time">${m.time}</span>
       </div>
-      ${replyHTML}${imgHTML}${textHTML}
+      ${replyHTML}${imgHTML}${textHTML}${chips}
     </div>
     <div class="msg-actions">${actions}</div>
   `;
@@ -2024,7 +2127,7 @@ function adm(action){
   }
   if(action === 'clear' && !confirm('Clear current room?')) return;
   const payload = {type:'admin', action, target,
-    channel: currentView.type === 'room' ? currentView.id : 'negotiation'};
+    channel: currentView.type === 'room' ? currentView.id : ''};
   if(action === 'set_trust'){
     payload.level = parseInt($('admin-level').value, 10) || 0;
   }
@@ -2163,6 +2266,69 @@ function saveRoomSettings(){
 function deleteCurrentRoom(){
   if(!confirm('Delete this room and ALL its messages?')) return;
   ws.send(JSON.stringify({type:'room_delete', room_id: managingRoom}));
+}
+
+// ================= REACTIONS =================
+function sendReact(id, emoji){
+  if(!ws || ws.readyState !== 1) return;
+  const target = currentView.type === 'dm' ? 'dm' : 'message';
+  ws.send(JSON.stringify({type:'react', message_id:id, target, emoji}));
+}
+
+// ================= PIN =================
+function togglePin(id){
+  if(!ws || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({type:'pin', message_id:id}));
+}
+function updatePinBar(){
+  const bar = $('pin-bar');
+  if(currentView.type !== 'room'){
+    bar.style.display = 'none'; return;
+  }
+  const p = pinnedByRoom[currentView.id];
+  if(!p){ bar.style.display = 'none'; return; }
+  $('pin-text').textContent = (p.display ? p.display + ': ' : '') + (p.text || '📷 image');
+  bar.style.display = 'flex';
+}
+function jumpToPin(){
+  const p = pinnedByRoom[currentView.id];
+  if(p && p.id) scrollToMsg(p.id);
+}
+
+// ================= SEARCH =================
+function toggleSearch(){
+  const bar = $('search-bar');
+  const show = bar.style.display === 'none';
+  bar.style.display = show ? 'block' : 'none';
+  if(show){ $('search-input').value = ''; $('search-results').innerHTML = ''; $('search-input').focus(); }
+}
+function runSearch(){
+  const q = $('search-input').value.trim().toLowerCase();
+  const box = $('search-results');
+  box.innerHTML = '';
+  if(q.length < 2) return;
+  const list = currentView.type === 'room'
+    ? (messagesByRoom[currentView.id] || [])
+    : currentView.type === 'dm' ? (dmHistory[currentView.username] || []) : [];
+  let n = 0;
+  for(let i = list.length - 1; i >= 0 && n < 20; i--){
+    const m = list[i];
+    const hay = ((m.text || '') + ' ' + (m.display || '')).toLowerCase();
+    if(!hay.includes(q)) continue;
+    n++;
+    const row = document.createElement('div');
+    row.className = 'search-result';
+    row.innerHTML = `<span class="sr-from" style="color:${m.color || 'var(--accent2)'}">${esc(m.display || '')}</span>` +
+      `<span class="sr-text">${esc(m.text || '📷 image')}</span>`;
+    row.onclick = () => { scrollToMsg(m.id); toggleSearch(); };
+    box.appendChild(row);
+  }
+  if(n === 0) box.innerHTML = '<div class="search-result"><span class="sr-text">No results</span></div>';
+}
+
+// ================= VIBRATION (Telegram-style haptics) =================
+function vibrate(ms){
+  if(navigator.vibrate) navigator.vibrate(ms);
 }
 
 // ================= TOAST =================

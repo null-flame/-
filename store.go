@@ -66,6 +66,7 @@ type Message struct {
 	ReplyColor   string `gorm:"size:16"`
 	ReplyDisplay string `gorm:"size:32"`
 	ReplyImage   bool
+	Pinned       bool  // pinned by a room admin (rooms only)
 	EditedAt     int64 // non-zero = the text was edited
 	CreatedAt    int64 `gorm:"index"`
 }
@@ -127,6 +128,16 @@ type RoomRow struct {
 	Owner    string `gorm:"size:32;index"`
 	Link     string `gorm:"size:40;index"` // uniqueness enforced in code
 	Public   bool
+}
+
+// ReactionRow is one emoji reaction of one user on one message.
+// Target is "message" (room) or "dm" (private); toggling deletes the row.
+type ReactionRow struct {
+	ID       uint   `gorm:"primaryKey;autoIncrement"`
+	Target   string `gorm:"size:12;uniqueIndex:idx_reaction"`
+	MsgID    uint   `gorm:"uniqueIndex:idx_reaction"`
+	Username string `gorm:"size:32;uniqueIndex:idx_reaction"`
+	Emoji    string `gorm:"size:8;uniqueIndex:idx_reaction"`
 }
 
 // RoomMember is one user inside a user-created room.
@@ -224,15 +235,15 @@ func openStore() {
 		&User{}, &Session{}, &Message{}, &DM{}, &Image{},
 		&Post{}, &Comment{}, &ViewRow{}, &Visitor{}, &BanRow{},
 		&DisplayName{}, &AvatarURLRow{}, &AvatarImageRow{}, &RoomRow{},
-		&RoomMember{},
+		&RoomMember{}, &ReactionRow{},
 	}
 	if err := db.AutoMigrate(tables...); err != nil {
 		log.Fatal("cannot migrate database: ", err)
 	}
 
 	seedRootUser()
-	seedRooms()
 	seedPostsFromJSON()
+	cleanupLegacyRooms()
 	reloadRooms()
 }
 
@@ -279,26 +290,20 @@ func seedPostsFromJSON() {
 	}
 }
 
-// seedRooms fills the rooms table with the 12 classic rooms on the very
-// first boot. Later boots keep whatever rooms exist (created or deleted
-// from the panel), so the room list is fully dynamic.
-func seedRooms() {
-	var count int64
-	db.Model(&RoomRow{}).Count(&count)
-	if count > 0 {
-		return
+// cleanupLegacyRooms deletes the old pre-installed default rooms. The
+// messenger now starts completely empty, Telegram-style: every room is
+// created by a user (or an admin from the panel), never shipped built-in.
+func cleanupLegacyRooms() {
+	legacy := []string{
+		"announcement", "negotiation", "general", "red", "blue", "green",
+		"gray", "yellow", "layer1", "layer2", "layer3", "layer4",
 	}
-	for i, room := range ROOMS {
-		row := RoomRow{
-			ID: room.ID, Name: room.Name, Desc: room.Desc,
-			Image: room.Image, Type: room.Type, Team: room.Team,
-			Level: room.Level, Category: room.Category, Sort: i,
-		}
-		if err := db.Create(&row).Error; err != nil {
-			log.Fatal("cannot seed rooms: ", err)
-		}
+	result := db.Delete(&RoomRow{}, "id IN ?", legacy)
+	if result.RowsAffected > 0 {
+		db.Delete(&Message{}, "channel IN ?", legacy)
+		db.Delete(&RoomMember{}, "room_id IN ?", legacy)
+		log.Printf("removed %d legacy default rooms", result.RowsAffected)
 	}
-	log.Printf("seeded %d chat rooms", len(ROOMS))
 }
 
 // trustLevelOf returns the access level of a user:

@@ -143,13 +143,13 @@ func (m *Monitor) snapshot() map[string]any {
 	}
 
 	type ipOut struct {
-		IP       string     `json:"ip"`
-		Count    int        `json:"count"`
-		First    float64    `json:"first"`
-		Last     float64    `json:"last"`
-		Blocked  bool       `json:"blocked"`
-		TopPaths [][2]any   `json:"top_paths"`
-		UAs      []string   `json:"uas"`
+		IP       string   `json:"ip"`
+		Count    int      `json:"count"`
+		First    float64  `json:"first"`
+		Last     float64  `json:"last"`
+		Blocked  bool     `json:"blocked"`
+		TopPaths [][2]any `json:"top_paths"`
+		UAs      []string `json:"uas"`
 	}
 	ips := make([]ipOut, 0, len(m.stats))
 	for _, st := range m.stats {
@@ -186,11 +186,11 @@ func (m *Monitor) snapshot() map[string]any {
 	}
 
 	return map[string]any{
-		"type":    "monitor_snapshot",
-		"http":    httpCopy,
-		"ws":      wsCopy,
-		"active":  active,
-		"ips":     ips,
+		"type":   "monitor_snapshot",
+		"http":   httpCopy,
+		"ws":     wsCopy,
+		"active": active,
+		"ips":    ips,
 		"counters": map[string]any{
 			"http_total": m.httpTotal, "ws_total": m.wsTotal,
 			"unique_ips": len(m.stats), "active_ws": len(m.active),

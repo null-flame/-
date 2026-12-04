@@ -32,22 +32,22 @@ func blogPostSummary(p *Post) map[string]any {
 		gradient = coverGradient(p.Slug)
 	}
 	return map[string]any{
-		"slug":            p.Slug,
-		"title":           p.Title,
-		"excerpt":         postExcerpt(p),
-		"date":            p.Date,
-		"date_formatted":  formatDate(p.Date),
-		"author":          p.Author,
-		"author_initial":  authorInitial(p.Author),
-		"author_color":    colorHash(p.Author),
-		"rank":            p.Rank,
-		"team":            p.Team,
-		"cover":           cover,
-		"cover_gradient":  gradient,
-		"tags":            postTags(p),
-		"featured":        p.Featured,
-		"reading_time":    readingTime(p),
-		"views":           viewsOf(p.Slug),
+		"slug":           p.Slug,
+		"title":          p.Title,
+		"excerpt":        postExcerpt(p),
+		"date":           p.Date,
+		"date_formatted": formatDate(p.Date),
+		"author":         p.Author,
+		"author_initial": authorInitial(p.Author),
+		"author_color":   colorHash(p.Author),
+		"rank":           p.Rank,
+		"team":           p.Team,
+		"cover":          cover,
+		"cover_gradient": gradient,
+		"tags":           postTags(p),
+		"featured":       p.Featured,
+		"reading_time":   readingTime(p),
+		"views":          viewsOf(p.Slug),
 	}
 }
 
@@ -185,7 +185,7 @@ func handlePostComment(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, 200, map[string]any{
 		"id": c.ID, "author": c.Author, "text": c.Text,
-		"time": time.Unix(c.CreatedAt, 0).UTC().Format("15:04 MST"),
+		"time":      time.Unix(c.CreatedAt, 0).UTC().Format("15:04 MST"),
 		"parent_id": c.ParentID, "color": colorHash(c.Author),
 		"initial": authorInitial(c.Author),
 	})

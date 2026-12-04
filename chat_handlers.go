@@ -55,7 +55,9 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 
 // handleLogout removes the session and disconnects the client.
 func handleLogout(w http.ResponseWriter, r *http.Request) {
-	var body struct{ Token string `json:"token"` }
+	var body struct {
+		Token string `json:"token"`
+	}
 	_ = decodeJSON(r, &body)
 	if body.Token != "" {
 		if s := hub.get(body.Token); s != nil {
@@ -70,7 +72,9 @@ func handleLogout(w http.ResponseWriter, r *http.Request) {
 
 // handleVerify re-checks a token (used when the page reloads).
 func handleVerify(w http.ResponseWriter, r *http.Request) {
-	var body struct{ Token string `json:"token"` }
+	var body struct {
+		Token string `json:"token"`
+	}
 	_ = decodeJSON(r, &body)
 	sess, user := sessionWithUser(body.Token)
 	if sess == nil {
@@ -87,7 +91,7 @@ func handleVerify(w http.ResponseWriter, r *http.Request) {
 // handleSetProfile updates the nickname and/or the avatar URL.
 func handleSetProfile(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Token     string `json:"token"`
+		Token     string  `json:"token"`
 		Display   *string `json:"display"`
 		AvatarURL *string `json:"avatar_url"`
 	}

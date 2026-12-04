@@ -185,7 +185,7 @@ func handleJoinRoom(live *LiveSession, data map[string]any) {
 	member := roomMember(room.ID, live.Username)
 	if member == nil {
 		if !room.Public && room.Owner != live.Username && !live.User.Admin {
-			hub.sendJSON(live, map[string]any{"type": "error", "text": "این اتاق خصوصی است — فقط با لینک دعوت"} )
+			hub.sendJSON(live, map[string]any{"type": "error", "text": "این اتاق خصوصی است — فقط با لینک دعوت"})
 			return
 		}
 		role := "member"

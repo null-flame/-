@@ -260,14 +260,19 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 
 	// History of every accessible room + all DM conversations.
 	history := map[string]any{}
+	pinned := map[string]any{}
 	for _, room := range getRooms() {
 		if userCanAccess(user, trust, room.ID) {
 			history[room.ID] = roomHistory(room.ID)
+			if p := pinnedFor(room.ID); p != nil {
+				pinned[room.ID] = p
+			}
 		}
 	}
 	hub.sendJSON(live, map[string]any{
 		"type": "welcome", "you": userPayload(user, trust),
 		"rooms": roomsForUser(user, trust), "history": history,
+		"pinned":     pinned,
 		"dm_history": allDMsFor(user.Username), "stickers": STICKERS,
 	})
 
@@ -300,8 +305,8 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 			}
 		case "typing":
 			room, _ := data["channel"].(string)
-			if room == "" {
-				room = "negotiation"
+			if room == "" || roomByID(room) == nil {
+				continue
 			}
 			hub.broadcastToRoom(map[string]any{
 				"type": "typing", "channel": room, "username": live.Username,
@@ -329,6 +334,10 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 			handleRoomUpdate(live, data)
 		case "room_delete":
 			handleRoomDelete(live, data)
+		case "react":
+			handleReact(live, data)
+		case "pin":
+			handlePin(live, data)
 		case "edit_message":
 			handleEditMessage(live, data)
 		case "delete_message":
@@ -413,8 +422,9 @@ func handleRoomMessage(live *LiveSession, data map[string]any) bool {
 		return true
 	}
 	roomID, _ := data["channel"].(string)
-	if roomID == "" {
-		roomID = "negotiation"
+	if roomID == "" || roomByID(roomID) == nil {
+		hub.sendJSON(live, map[string]any{"type": "error", "text": "ابتدا یک گروه یا کانال انتخاب کنید"})
+		return true
 	}
 	if !userCanAccess(live.User, live.Trust, roomID) {
 		hub.sendJSON(live, map[string]any{"type": "error", "text": "دسترسی ندارید"})
@@ -437,6 +447,7 @@ func handleRoomMessage(live *LiveSession, data map[string]any) bool {
 	msg := buildMessage(live, roomID, text, imageID, data)
 	db.Create(&msg)
 	out := messageJSON(&msg)
+	attachReactions("message", []map[string]any{out})
 	hub.broadcastToRoom(map[string]any{"type": "message", "message": out}, roomID, "")
 	return true
 }
@@ -452,10 +463,11 @@ func handleDM(live *LiveSession, data map[string]any) bool {
 		return true
 	}
 	toUser := strings.TrimSpace(stringOf(data["to"]))
-	if toUser == "" || toUser == live.Username {
+	if toUser == "" {
 		return true
 	}
-	if isBanned(toUser) {
+	// Saving to yourself is allowed — it is the Saved Messages chat.
+	if toUser != live.Username && isBanned(toUser) {
 		hub.sendJSON(live, map[string]any{"type": "error", "text": "کاربر مسدود است"})
 		return true
 	}
@@ -472,6 +484,7 @@ func handleDM(live *LiveSession, data map[string]any) bool {
 	dm := buildDM(live, toUser, text, imageID, data)
 	db.Create(&dm)
 	out := dmJSON(&dm)
+	attachReactions("dm", []map[string]any{out})
 	payload := map[string]any{"type": "dm", "message": out}
 	hub.forEach(func(s *LiveSession) {
 		if s.Username == live.Username || s.Username == toUser {
@@ -520,7 +533,7 @@ func buildMessage(live *LiveSession, roomID, text, imageID string, data map[stri
 		Channel: roomID, Username: live.Username,
 		Display: displayOf(live.User), Color: rankColor(live.User.Team),
 		RankText: rankLabel(live.User.Team, Rank(live.User.Rank)),
-		Text: text, ImageID: imageID, AvatarURL: userAvatarURL(live.Username),
+		Text:     text, ImageID: imageID, AvatarURL: userAvatarURL(live.Username),
 		IsAdmin: live.User.Admin, TrustLevel: live.Trust,
 		Team: orGuest(live.User.Team), CreatedAt: time.Now().Unix(),
 	}
@@ -542,7 +555,7 @@ func buildDM(live *LiveSession, toUser, text, imageID string, data map[string]an
 		Sender: live.Username, Receiver: toUser, Username: live.Username,
 		Display: displayOf(live.User), Color: rankColor(live.User.Team),
 		RankText: rankLabel(live.User.Team, Rank(live.User.Rank)),
-		Text: text, ImageID: imageID, AvatarURL: userAvatarURL(live.Username),
+		Text:     text, ImageID: imageID, AvatarURL: userAvatarURL(live.Username),
 		IsAdmin: live.User.Admin, TrustLevel: live.Trust,
 		Team: orGuest(live.User.Team), CreatedAt: time.Now().Unix(),
 	}
@@ -625,7 +638,7 @@ func messageJSON(m *Message) map[string]any {
 		"color": m.Color, "rank_text": m.RankText, "text": m.Text,
 		"image_id": m.ImageID, "avatar_url": m.AvatarURL,
 		"is_admin": m.IsAdmin, "trust_level": m.TrustLevel, "team": m.Team,
-		"reply_to": replyToJSON(m.ReplyID, m.ReplyDisplay, m.ReplyText, m.ReplyColor, m.ReplyImage),
+		"reply_to":  replyToJSON(m.ReplyID, m.ReplyDisplay, m.ReplyText, m.ReplyColor, m.ReplyImage),
 		"edited_at": editedOrNull(m.EditedAt),
 	}
 }
@@ -646,7 +659,7 @@ func dmJSON(d *DM) map[string]any {
 		"display": d.Display, "color": d.Color, "rank_text": d.RankText,
 		"text": d.Text, "image_id": d.ImageID, "avatar_url": d.AvatarURL,
 		"is_admin": d.IsAdmin, "trust_level": d.TrustLevel, "team": d.Team,
-		"reply_to": replyToJSON(d.ReplyID, d.ReplyDisplay, d.ReplyText, d.ReplyColor, d.ReplyImage),
+		"reply_to":  replyToJSON(d.ReplyID, d.ReplyDisplay, d.ReplyText, d.ReplyColor, d.ReplyImage),
 		"edited_at": editedOrNull(d.EditedAt),
 	}
 }
@@ -659,6 +672,7 @@ func roomHistory(channel string) []map[string]any {
 	for i := len(rows) - 1; i >= 0; i-- {
 		out = append(out, messageJSON(&rows[i]))
 	}
+	attachReactions("message", out)
 	return out
 }
 
@@ -674,6 +688,7 @@ func dmHistory(a, b string) []map[string]any {
 	for i := len(rows) - 1; i >= 0; i-- {
 		out = append(out, dmJSON(&rows[i]))
 	}
+	attachReactions("dm", out)
 	return out
 }
 
@@ -696,6 +711,11 @@ func allDMsFor(username string) map[string]any {
 			list = list[len(list)-150:]
 		}
 		out[other] = list
+	}
+	for k := range out {
+		if list, ok := out[k].([]map[string]any); ok {
+			attachReactions("dm", list)
+		}
 	}
 	return out
 }

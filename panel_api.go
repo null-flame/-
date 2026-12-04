@@ -102,13 +102,15 @@ func userRowForPanel(u *User) map[string]any {
 		"username": u.Username, "team": u.Team, "rank": u.Rank,
 		"admin": u.Admin, "can_post": u.CanPost, "can_manage": u.CanManage,
 		"can_create_group": u.CanCreateGroup,
-		"display": u.Display, "trust_level": u.TrustLevel,
+		"display":          u.Display, "trust_level": u.TrustLevel,
 	}
 }
 
 // handlePanelUsersList lists every account.
 func handlePanelUsersList(w http.ResponseWriter, r *http.Request) {
-	var body struct{ Token string `json:"token"` }
+	var body struct {
+		Token string `json:"token"`
+	}
 	_ = decodeJSON(r, &body)
 	if requireManager(w, body.Token) == nil {
 		return
@@ -141,6 +143,7 @@ type userForm struct {
 //   - rank 1..8, trust 0..4, team must be a known team or empty
 //   - target rank must be lower than the actor's rank (root exempt)
 //   - only root may grant admin / can_manage
+//
 // It returns the cleaned form and the actor, or writes the error itself.
 func validateUserForm(w http.ResponseWriter, form *userForm, actor *User) bool {
 	if form.Username == "" || len(form.Username) > 20 {
@@ -292,7 +295,9 @@ func handlePanelUserDelete(w http.ResponseWriter, r *http.Request) {
 
 // handlePanelRoomsList returns every chat room for the panel.
 func handlePanelRoomsList(w http.ResponseWriter, r *http.Request) {
-	var body struct{ Token string `json:"token"` }
+	var body struct {
+		Token string `json:"token"`
+	}
 	_ = decodeJSON(r, &body)
 	if requireAdmin(w, body.Token) == nil {
 		return

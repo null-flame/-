@@ -6,7 +6,7 @@ import (
 )
 
 // ─────────────────────────────────────────────────────────────
-//  Rooms, ranks, stickers, avatars — ported from chat_service.py
+//  Ranks, stickers, avatars, room cache & access rules.
 // ─────────────────────────────────────────────────────────────
 
 // Room describes one chat room.
@@ -22,36 +22,6 @@ type Room struct {
 	Owner    string // only for user-created rooms
 	Link     string // public @id (user-created rooms)
 	Public   bool   // user-created rooms: joinable without invite
-}
-
-// ROOMS is the classic room list used only to SEED the database on the
-// very first boot. After that the rooms live in the room_rows table and
-// can be created or deleted from the panel.
-var ROOMS = []Room{
-	{ID: "announcement", Name: "Announcement Channel", Desc: "Official statements — L1 admins only",
-		Image: "https://cdn.imgurl.ir/uploads/b120819_1789221806450.png", Type: "announcement", Category: "channel"},
-	{ID: "negotiation", Name: "Negotiation", Desc: "Talks with enemies, rivals & friends",
-		Image: "https://cdn.imgurl.ir/uploads/o047787_1789300950521.png", Type: "public", Category: "group"},
-	{ID: "general", Name: "General", Desc: "Open group for all operators",
-		Image: "https://cdn.imgurl.ir/uploads/o047787_1789300950521.png", Type: "account", Category: "group"},
-	{ID: "red", Name: "Red Group", Desc: "Red team operations",
-		Image: "https://cdn.imgurl.ir/uploads/z444928_1789220774719.png", Type: "team", Team: "RED", Category: "group"},
-	{ID: "blue", Name: "Blue Group", Desc: "Blue team operations",
-		Image: "https://cdn.imgurl.ir/uploads/a03825_1789221806450.png", Type: "team", Team: "BLUE", Category: "group"},
-	{ID: "green", Name: "Green Group", Desc: "Green team operations",
-		Image: "https://cdn.imgurl.ir/uploads/t443304_1789335939464.png", Type: "team", Team: "GREEN", Category: "group"},
-	{ID: "gray", Name: "Gray Group", Desc: "Gray team operations",
-		Image: "https://cdn.imgurl.ir/uploads/o960165_1789223766398.png", Type: "team", Team: "GRAY", Category: "group"},
-	{ID: "yellow", Name: "Yellow Group", Desc: "Yellow team operations",
-		Image: "https://cdn.imgurl.ir/uploads/w344566_1789223522454.png", Type: "team", Team: "YELLOW", Category: "group"},
-	{ID: "layer1", Name: "Layer 1", Desc: "Highest security — L1 clearance",
-		Image: "https://cdn.imgurl.ir/uploads/h971156_IMG_20261013_173614_673.jpg", Type: "layer", Level: 1, Category: "group"},
-	{ID: "layer2", Name: "Layer 2", Desc: "L2 clearance",
-		Image: "", Type: "layer", Level: 2, Category: "group"},
-	{ID: "layer3", Name: "Layer 3", Desc: "L3 clearance",
-		Image: "", Type: "layer", Level: 3, Category: "group"},
-	{ID: "layer4", Name: "Layer 4", Desc: "L4 clearance — all team members",
-		Image: "https://cdn.imgurl.ir/uploads/b72596_1789398783677.png", Type: "layer", Level: 4, Category: "group"},
 }
 
 // ─── Dynamic room cache ────────────────────────────────────────────────
@@ -185,8 +155,7 @@ func rankColor(team string) string {
 
 // ─────────────────────────────────────────────────────────────
 //  Permissions — the new access model:
-//  trust 0  → negotiation only
-//  trust 1+ → general and the matching layers
+//  trust 1+ → general & layers (admin-created official rooms)
 // ─────────────────────────────────────────────────────────────
 
 // userCanAccess reports whether a user may read a room.

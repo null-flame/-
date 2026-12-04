@@ -101,9 +101,6 @@ func handleAdminAction(live *LiveSession, data map[string]any) bool {
 	action, _ := data["action"].(string)
 	target, _ := data["target"].(string)
 	room, _ := data["channel"].(string)
-	if room == "" {
-		room = "negotiation"
-	}
 
 	switch action {
 	case "kick":

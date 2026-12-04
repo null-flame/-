@@ -9,14 +9,14 @@ import (
 type Rank int
 
 const (
-	RankShadow      Rank = 1
-	RankPhantom     Rank = 2
-	RankSpectre     Rank = 3
-	RankWraith      Rank = 4
-	RankRevenant    Rank = 5
-	RankECLIPSE     Rank = 6
-	RankVoidLord    Rank = 7
-	RankGhostPrime  Rank = 8
+	RankShadow     Rank = 1
+	RankPhantom    Rank = 2
+	RankSpectre    Rank = 3
+	RankWraith     Rank = 4
+	RankRevenant   Rank = 5
+	RankECLIPSE    Rank = 6
+	RankVoidLord   Rank = 7
+	RankGhostPrime Rank = 8
 )
 
 const (

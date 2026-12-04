@@ -185,8 +185,8 @@ func relatedPosts(post *Post, limit int) []Post {
 		tags[t] = true
 	}
 	type scored struct {
-		p    Post
-		n    int
+		p Post
+		n int
 	}
 	var matches []scored
 	for _, p := range sortedPosts() {
@@ -234,7 +234,9 @@ type postInput struct {
 
 // handleAdminPostsList returns every post for the panel.
 func handleAdminPostsList(w http.ResponseWriter, r *http.Request) {
-	var body struct{ Token string `json:"token"` }
+	var body struct {
+		Token string `json:"token"`
+	}
 	_ = decodeJSON(r, &body)
 	if requirePoster(w, body.Token) == nil {
 		return
@@ -282,9 +284,9 @@ func handleAdminPostCreate(w http.ResponseWriter, r *http.Request) {
 		Author: user.Username, // real author, straight from the session
 		Team:   user.Team,
 		// Rank/Team are always the author's own — the panel never sends them.
-		Rank:   rankLabel(user.Team, Rank(user.Rank)),
-		Date:   in.Date,
-		Tags:   strings.Join(in.Tags, ","), Featured: in.Featured,
+		Rank: rankLabel(user.Team, Rank(user.Rank)),
+		Date: in.Date,
+		Tags: strings.Join(in.Tags, ","), Featured: in.Featured,
 	}
 	if err := db.Create(&p).Error; err != nil {
 		jsonError(w, 500, "ذخیره ناموفق بود")

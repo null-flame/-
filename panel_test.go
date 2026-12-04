@@ -257,3 +257,69 @@ func TestUserGroupsAndChannels(t *testing.T) {
 		t.Fatal("author delete failed")
 	}
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  Tests for reactions, pins and the removal of the legacy default rooms.
+// ─────────────────────────────────────────────────────────────────────────────
+
+func TestReactionsAndPins(t *testing.T) {
+	os.Setenv("GHOST_ROOT_PASSWORD", "test-password")
+	openStore()
+
+	admin := &User{Username: RootUsername, Admin: true, Rank: 8, Team: "RED"}
+	member := &User{Username: "rx_member", Rank: 3, Team: "RED"}
+	db.Create(member)
+	liveAdmin := &LiveSession{Token: "rx-a", Username: admin.Username, User: admin, Trust: 4, Send: make(chan []byte, 32)}
+	liveMember := &LiveSession{Token: "rx-m", Username: member.Username, User: member, Trust: 4, Send: make(chan []byte, 32)}
+
+	db.Create(&RoomRow{ID: "u_rx_room", Name: "RX", Type: "ugroup", Category: "group", Owner: admin.Username, Link: "rx_room", Public: true})
+	db.Create(&RoomMember{RoomID: "u_rx_room", Username: member.Username, Role: "member", JoinedAt: 1})
+	reloadRooms()
+
+	msg := Message{Channel: "u_rx_room", Username: member.Username, Display: "m", Text: "hello", CreatedAt: 1}
+	db.Create(&msg)
+
+	// Member reacts; the row must exist.
+	handleReact(liveMember, map[string]any{"type": "react", "message_id": float64(msg.ID), "target": "message", "emoji": "👍"})
+	var count int64
+	db.Model(&ReactionRow{}).Where("msg_id = ?", msg.ID).Count(&count)
+	if count != 1 {
+		t.Fatal("reaction was not stored")
+	}
+
+	// Same reaction again → removed (toggle).
+	handleReact(liveMember, map[string]any{"type": "react", "message_id": float64(msg.ID), "target": "message", "emoji": "👍"})
+	db.Model(&ReactionRow{}).Where("msg_id = ?", msg.ID).Count(&count)
+	if count != 0 {
+		t.Fatal("reaction toggle did not remove the row")
+	}
+
+	// Admin pins; only one pin per room.
+	m1 := Message{Channel: "u_rx_room", Username: admin.Username, Display: "a", Text: "first", CreatedAt: 2}
+	m2 := Message{Channel: "u_rx_room", Username: admin.Username, Display: "a", Text: "second", CreatedAt: 3}
+	db.Create(&m1)
+	db.Create(&m2)
+	handlePin(liveAdmin, map[string]any{"type": "pin", "message_id": float64(m1.ID)})
+	handlePin(liveAdmin, map[string]any{"type": "pin", "message_id": float64(m2.ID)})
+	var pins int64
+	db.Model(&Message{}).Where("channel = ? AND pinned = ?", "u_rx_room", true).Count(&pins)
+	if pins != 1 {
+		t.Fatalf("expected exactly 1 pinned message, got %d", pins)
+	}
+	if pinnedFor("u_rx_room") == nil || pinnedFor("u_rx_room")["text"] != "second" {
+		t.Fatal("pinned message lookup failed")
+	}
+}
+
+func TestLegacyRoomsRemoved(t *testing.T) {
+	os.Setenv("GHOST_ROOT_PASSWORD", "test-password")
+	openStore()
+
+	// The classic default rooms must never exist, even on an old database.
+	db.Create(&RoomRow{ID: "negotiation", Name: "Old", Type: "public", Category: "group"})
+	cleanupLegacyRooms()
+	reloadRooms()
+	if roomByID("negotiation") != nil {
+		t.Fatal("legacy default room still present after cleanup")
+	}
+}

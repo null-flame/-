@@ -27,7 +27,9 @@ func handlePanel(w http.ResponseWriter, r *http.Request) {
 
 // handleJokeLogin is the fake admin panel (honeypot).
 func handleJokeLogin(w http.ResponseWriter, r *http.Request) {
-	var body struct{ Password string `json:"password"` }
+	var body struct {
+		Password string `json:"password"`
+	}
 	_ = decodeJSON(r, &body)
 	if strings.TrimSpace(body.Password) == "12345678" {
 		writeJSON(w, 200, map[string]any{
