@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ghost Union — Panel</title>
+<style>
+  :root { --bg:#0b0d10; --card:#14171c; --line:#232830; --txt:#d7dce3; --dim:#7d8590; --gold:#f1c40f; --red:#ff3b3b; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--txt); font-family:Vazirmatn,Tahoma,sans-serif; padding:24px; }
+  .wrap { max-width:960px; margin:0 auto; }
+  h1 { font-size:20px; margin-bottom:4px; color:var(--gold); }
+  .sub { color:var(--dim); font-size:13px; margin-bottom:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  label { display:block; font-size:12px; color:var(--dim); margin:10px 0 4px; }
+  input, textarea, select { width:100%; background:#0e1116; border:1px solid var(--line); border-radius:6px;
+    color:var(--txt); padding:8px 10px; font-size:14px; font-family:inherit; }
+  textarea { min-height:220px; direction:ltr; text-align:left; font-family:monospace; font-size:13px; }
+  button { background:var(--gold); border:none; color:#111; padding:8px 16px; border-radius:6px;
+    font-weight:700; cursor:pointer; margin-top:12px; font-family:inherit; }
+  button.gray { background:#2a303a; color:var(--txt); }
+  button.danger { background:var(--red); color:#fff; }
+  .post-row { display:flex; justify-content:space-between; align-items:center; gap:10px;
+    border-bottom:1px solid var(--line); padding:10px 2px; }
+  .post-row:last-child { border-bottom:none; }
+  .post-title { font-size:14px; }
+  .post-meta { color:var(--dim); font-size:12px; }
+  .msg { margin-top:10px; font-size:13px; }
+  .err { color:var(--red); }
+  .ok { color:#2ecc71; }
+  .hidden { display:none; }
+  .row2 { display:flex; gap:10px; }
+  .row2 > div { flex:1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Ghost Union — Control Panel</h1>
+  <div class="sub">بلاگ، چت و مدیریت اکانت‌ها — یکپارچه</div>
+
+  <!-- ── Login ─────────────────────────────────────────── -->
+  <div class="card" id="login-card">
+    <label>Username</label>
+    <input id="username" placeholder="no.python">
+    <label>Password</label>
+    <input id="password" type="password">
+    <button onclick="login()">ورود</button>
+    <div class="msg" id="login-msg"></div>
+  </div>
+
+  <!-- ── App ───────────────────────────────────────────── -->
+  <div id="app" class="hidden">
+
+    <!-- Post editor -->
+    <div class="card">
+      <strong>پست جدید / ویرایش پست</strong>
+      <div class="row2">
+        <div><label>Slug (english, unique)</label><input id="f-slug"></div>
+        <div><label>Date (ISO)</label><input id="f-date" placeholder="2026-12-04T11:00:00Z"></div>
+      </div>
+      <label>Title</label><input id="f-title">
+      <label>Excerpt</label><input id="f-excerpt">
+      <label>Cover URL</label><input id="f-cover">
+      <div class="row2">
+        <div><label>Team</label>
+          <select id="f-team">
+            <option value="">—</option>
+            <option>RED</option><option>BLUE</option><option>GREEN</option>
+            <option>GRAY</option><option>YELLOW</option>
+          </select>
+        </div>
+        <div><label>Rank (text)</label><input id="f-rank"></div>
+        <div><label>Featured</label>
+          <select id="f-featured"><option value="0">no</option><option value="1">yes</option></select>
+        </div>
+      </div>
+      <label>Tags (comma separated)</label><input id="f-tags">
+      <label>Content (markdown)</label><textarea id="f-content"></textarea>
+      <button onclick="savePost()">ذخیره</button>
+      <button class="gray" onclick="resetForm()">فرم خالی</button>
+      <div class="msg" id="post-msg"></div>
+    </div>
+
+    <!-- Post list -->
+    <div class="card">
+      <strong>پست‌ها</strong>
+      <div id="post-list"></div>
+    </div>
+
+    <!-- Account management (root only) -->
+    <div class="card">
+      <strong>مدیریت اکانت‌ها</strong>
+      <div class="row2">
+        <div><label>Username</label><input id="u-username"></div>
+        <div><label>Password</label><input id="u-password"></div>
+      </div>
+      <div class="row2">
+        <div><label>Team</label>
+          <select id="u-team">
+            <option value="">—</option>
+            <option>RED</option><option>BLUE</option><option>GREEN</option>
+            <option>GRAY</option><option>YELLOW</option>
+          </select>
+        </div>
+        <div><label>Rank (1-8)</label><input id="u-rank" type="number" min="1" max="8" value="1"></div>
+        <div><label>Trust (0-4)</label><input id="u-trust" type="number" min="0" max="4" value="1"></div>
+        <div><label>Admin</label>
+          <select id="u-admin"><option value="0">no</option><option value="1">yes</option></select>
+        </div>
+      </div>
+      <button onclick="createUser()">ساخت اکانت</button>
+      <div class="msg" id="user-msg"></div>
+      <div id="user-list" style="margin-top:10px"></div>
+    </div>
+
+    <button class="gray" onclick="logout()">خروج</button>
+  </div>
+</div>
+
+<script>
+let token = localStorage.getItem("ghost_token") || "";
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return res.json();
+}
+
+async function login() {
+  const data = await api("/api/login", {
+    username: document.getElementById("username").value,
+    password: document.getElementById("password").value,
+  });
+  if (!data.ok) {
+    document.getElementById("login-msg").textContent = data.error || "خطا";
+    document.getElementById("login-msg").className = "msg err";
+    return;
+  }
+  token = data.token;
+  localStorage.setItem("ghost_token", token);
+  enterApp();
+}
+
+async function logout() {
+  await api("/api/logout", { token });
+  token = "";
+  localStorage.removeItem("ghost_token");
+  location.reload();
+}
+
+async function enterApp() {
+  const check = await api("/api/verify", { token });
+  if (!check.ok || !check.admin) {
+    document.getElementById("login-msg").textContent = "دسترسی ادمین ندارید";
+    document.getElementById("login-msg").className = "msg err";
+    return;
+  }
+  document.getElementById("login-card").classList.add("hidden");
+  document.getElementById("app").classList.remove("hidden");
+  loadPosts();
+  loadUsers();
+}
+
+// ── Posts ──────────────────────────────────────────────
+async function loadPosts() {
+  const data = await api("/api/admin/posts", { token });
+  const list = document.getElementById("post-list");
+  list.innerHTML = "";
+  (data.posts || []).forEach(p => {
+    const row = document.createElement("div");
+    row.className = "post-row";
+    row.innerHTML =
+      '<div><div class="post-title">' + p.title + '</div>' +
+      '<div class="post-meta">' + p.slug + " · " + p.author + " · " + p.views + ' views</div></div>' +
+      '<div><button class="gray" data-slug="' + p.slug + '">ویرایش</button> ' +
+      '<button class="danger" data-slug="' + p.slug + '">حذف</button></div>';
+    const [editBtn, delBtn] = row.querySelectorAll("button");
+    editBtn.onclick = () => fillForm(p);
+    delBtn.onclick = () => deletePost(p.slug);
+    list.appendChild(row);
+  });
+}
+
+function fillForm(p) {
+  document.getElementById("f-slug").value = p.slug;
+  document.getElementById("f-slug").disabled = true;
+  document.getElementById("f-title").value = p.title;
+  document.getElementById("f-excerpt").value = p.excerpt || "";
+  document.getElementById("f-cover").value = p.cover || "";
+  document.getElementById("f-team").value = p.team || "";
+  document.getElementById("f-rank").value = p.rank || "";
+  document.getElementById("f-date").value = p.date || "";
+  document.getElementById("f-tags").value = (p.tags || []).join(",");
+  document.getElementById("f-content").value = p.content || "";
+  document.getElementById("f-featured").value = p.featured ? "1" : "0";
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function resetForm() {
+  ["f-slug","f-title","f-excerpt","f-cover","f-rank","f-date","f-tags","f-content"].forEach(id => {
+    document.getElementById(id).value = "";
+    document.getElementById(id).disabled = false;
+  });
+  document.getElementById("f-featured").value = "0";
+}
+
+async function savePost() {
+  const payload = { token, post: {
+    slug: document.getElementById("f-slug").value.trim(),
+    title: document.getElementById("f-title").value,
+    excerpt: document.getElementById("f-excerpt").value,
+    cover: document.getElementById("f-cover").value,
+    team: document.getElementById("f-team").value,
+    rank: document.getElementById("f-rank").value,
+    date: document.getElementById("f-date").value,
+    tags: document.getElementById("f-tags").value.split(",").map(s => s.trim()).filter(Boolean),
+    content: document.getElementById("f-content").value,
+    featured: document.getElementById("f-featured").value === "1",
+  }};
+  const editing = document.getElementById("f-slug").disabled;
+  const msg = document.getElementById("post-msg");
+  const data = await api(editing ? "/api/admin/posts" : "/api/admin/posts", payload);
+  // PUT for edits
+  let result;
+  if (editing) {
+    const res = await fetch("/api/admin/posts", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    result = await res.json();
+  } else {
+    result = data;
+  }
+  msg.textContent = result.ok ? "ذخیره شد" : (result.error || "خطا");
+  msg.className = "msg " + (result.ok ? "ok" : "err");
+  if (result.ok) { resetForm(); loadPosts(); }
+}
+
+async function deletePost(slug) {
+  if (!confirm("حذف " + slug + "؟")) return;
+  const data = await api("/api/admin/posts/delete", { token, slug });
+  loadPosts();
+}
+
+// ── Users (root only) ──────────────────────────────────
+async function loadUsers() {
+  const data = await api("/api/admin/users", { token });
+  const list = document.getElementById("user-list");
+  list.innerHTML = "";
+  (data.users || []).forEach(u => {
+    const row = document.createElement("div");
+    row.className = "post-row";
+    row.innerHTML =
+      '<div class="post-title">' + u.username + '</div>' +
+      '<div class="post-meta">' + (u.team || "—") + " · rank " + u.rank +
+      " · trust " + u.trust_level + (u.admin ? " · admin" : "") + '</div>' +
+      (u.username === "no.python" ? "" : '<button class="danger">حذف</button>');
+    const del = row.querySelector("button.danger");
+    if (del) del.onclick = () => deleteUser(u.username);
+    list.appendChild(row);
+  });
+}
+
+async function createUser() {
+  const msg = document.getElementById("user-msg");
+  const data = await api("/api/admin/users", {
+    token,
+    username: document.getElementById("u-username").value.trim(),
+    password: document.getElementById("u-password").value,
+    team: document.getElementById("u-team").value,
+    rank: parseInt(document.getElementById("u-rank").value) || 1,
+    trust: parseInt(document.getElementById("u-trust").value) || 0,
+    admin: document.getElementById("u-admin").value === "1",
+  });
+  msg.textContent = data.ok ? "اکانت ساخته شد" : (data.error || "خطا");
+  msg.className = "msg " + (data.ok ? "ok" : "err");
+  if (data.ok) loadUsers();
+}
+
+async function deleteUser(username) {
+  if (!confirm("حذف " + username + "؟")) return;
+  await api("/api/admin/users/delete", { token, username });
+  loadUsers();
+}
+
+if (token) enterApp();
+</script>
+</body>
+</html>

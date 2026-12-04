@@ -1,0 +1,240 @@
+package main
+
+import (
+	"strings"
+)
+
+// ─────────────────────────────────────────────────────────────
+//  Rooms, ranks, stickers, avatars — ported from chat_service.py
+// ─────────────────────────────────────────────────────────────
+
+// Room describes one chat room.
+type Room struct {
+	ID       string
+	Name     string
+	Desc     string
+	Image    string
+	Type     string // announcement / public / account / team / layer
+	Team     string // only for type "team"
+	Level    int    // only for type "layer"
+	Category string // channel / group
+}
+
+// ROOMS is the fixed room list, in display order.
+var ROOMS = []Room{
+	{ID: "announcement", Name: "Announcement Channel", Desc: "Official statements — L1 admins only",
+		Image: "https://cdn.imgurl.ir/uploads/b120819_1789221806450.png", Type: "announcement", Category: "channel"},
+	{ID: "negotiation", Name: "Negotiation", Desc: "Talks with enemies, rivals & friends",
+		Image: "https://cdn.imgurl.ir/uploads/o047787_1789300950521.png", Type: "public", Category: "group"},
+	{ID: "general", Name: "General", Desc: "Open group for all operators",
+		Image: "https://cdn.imgurl.ir/uploads/o047787_1789300950521.png", Type: "account", Category: "group"},
+	{ID: "red", Name: "Red Group", Desc: "Red team operations",
+		Image: "https://cdn.imgurl.ir/uploads/z444928_1789220774719.png", Type: "team", Team: "RED", Category: "group"},
+	{ID: "blue", Name: "Blue Group", Desc: "Blue team operations",
+		Image: "https://cdn.imgurl.ir/uploads/a03825_1789221806450.png", Type: "team", Team: "BLUE", Category: "group"},
+	{ID: "green", Name: "Green Group", Desc: "Green team operations",
+		Image: "https://cdn.imgurl.ir/uploads/t443304_1789335939464.png", Type: "team", Team: "GREEN", Category: "group"},
+	{ID: "gray", Name: "Gray Group", Desc: "Gray team operations",
+		Image: "https://cdn.imgurl.ir/uploads/o960165_1789223766398.png", Type: "team", Team: "GRAY", Category: "group"},
+	{ID: "yellow", Name: "Yellow Group", Desc: "Yellow team operations",
+		Image: "https://cdn.imgurl.ir/uploads/w344566_1789223522454.png", Type: "team", Team: "YELLOW", Category: "group"},
+	{ID: "layer1", Name: "Layer 1", Desc: "Highest security — L1 clearance",
+		Image: "https://cdn.imgurl.ir/uploads/h971156_IMG_20261013_173614_673.jpg", Type: "layer", Level: 1, Category: "group"},
+	{ID: "layer2", Name: "Layer 2", Desc: "L2 clearance",
+		Image: "", Type: "layer", Level: 2, Category: "group"},
+	{ID: "layer3", Name: "Layer 3", Desc: "L3 clearance",
+		Image: "", Type: "layer", Level: 3, Category: "group"},
+	{ID: "layer4", Name: "Layer 4", Desc: "L4 clearance — all team members",
+		Image: "https://cdn.imgurl.ir/uploads/b72596_1789398783677.png", Type: "layer", Level: 4, Category: "group"},
+}
+
+// roomByID finds a room definition.
+func roomByID(id string) *Room {
+	for i := range ROOMS {
+		if ROOMS[i].ID == id {
+			return &ROOMS[i]
+		}
+	}
+	return nil
+}
+
+// HARDCODED_AVATARS maps usernames to their official profile pictures.
+var HARDCODED_AVATARS = map[string]string{
+	"no.python":  "https://cdn.imgurl.ir/uploads/z444928_1789220774719.png",
+	"amir":       "https://cdn.imgurl.ir/uploads/a03825_1789221806450.png",
+	"ez":         "https://cdn.imgurl.ir/uploads/w344566_1789223522454.png",
+	"taha":       "https://cdn.imgurl.ir/uploads/o960165_1789223766398.png",
+	"pezeshkean": "https://cdn.imgurl.ir/uploads/t443304_1789335939464.png",
+	"kjp":        "https://cdn.imgurl.ir/uploads/k34601_u_2_TSp_Tco.jpeg",
+}
+
+// STICKERS is the sticker palette sent to the chat frontend.
+// (exact same character list as the Python version).
+var STICKERS = []string{
+	"♔", "♕", "♖", "♗", "♘", "♙", "♚", "♛",
+	"♜", "♝", "♞", "♟", "♩", "♪", "♫", "♬",
+	"ϟ", "☀", "☁", "☂", "☃", "⛇", "☽", "☾",
+	"❄", "❆", "𖤓", "𖣔", "☏", "✈", "✎", "✏",
+	"✐", "𓍝", "⚐", "⚑", "⚖", "𖠦", "𖠿", "𖣘",
+	"𖠚", "𖥠", "𖣳", "𓊝", "⛀", "⛁", "⛂", "⛃",
+	"⏎", "⇧", "⊞", "⌨", "⎗", "⎘", "⎙", "☺",
+	"︎", "☹", "︎", "☠", "︎", "❣", "︎", "❤",
+	"︎", "☘", "︎", "⛸", "︎", "♠", "︎", "♥",
+	"︎", "♦", "︎", "♣", "︎", "♟", "︎", "⛷",
+	"︎", "⛰", "︎", "⏱", "︎", "⏲", "︎", "⚜",
+	"︎", "☯", "︎", "☢", "︎", "♡", "♢", "♤",
+	"♧", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅", "➊",
+	"➋", "➌", "➍", "➎", "➏", "➐", "➑", "➒",
+	"➓", "★", "☆", "✡", "✦", "✧", "⌑", "✩",
+	"✪", "⍟", "❂", "✫", "✬", "✭", "✮", "✯",
+	"✰", "☪", "⚝", "⛤", "⛥", "⛦", "⛧", "⬅",
+	"⬆", "⬇",
+}
+
+// RANK_COLORS is the color of each team in the UI.
+var RANK_COLORS = map[string]string{
+	"RED": "#ff3b3b", "BLUE": "#3b9bff", "GREEN": "#2ecc71",
+	"GRAY": "#9aa4b2", "YELLOW": "#f1c40f",
+}
+
+const goldColor = "#ffd700"
+
+// rankNames maps rank number → title, per team.
+var rankNames = map[string]map[Rank]string{
+	"RED": {RankShadow: "Spark", RankPhantom: "Glitch", RankSpectre: "Payload",
+		RankWraith: "Overload", RankRevenant: "Disruptor", RankECLIPSE: "Exploit",
+		RankVoidLord: "Blackout Harbinger", RankGhostPrime: "Chaos Sovereign"},
+	"BLUE": {RankShadow: "Shield", RankPhantom: "Lag", RankSpectre: "Freeze",
+		RankWraith: "Vanguard", RankRevenant: "Sentinel", RankECLIPSE: "Purifier",
+		RankVoidLord: "Iron Bastion", RankGhostPrime: "Apex Defender"},
+	"GREEN": {RankShadow: "Signal", RankPhantom: "Patch", RankSpectre: "Gatekeeper",
+		RankWraith: "Firewall", RankRevenant: "Encryption", RankECLIPSE: "Architect",
+		RankVoidLord: "High Inquisitor", RankGhostPrime: "Fortress Master"},
+	"GRAY": {RankShadow: "Trace", RankPhantom: "Lurker", RankSpectre: "Infiltrator",
+		RankWraith: "Cipher", RankRevenant: "Specter", RankECLIPSE: "Ghost",
+		RankVoidLord: "Eclipse Agent", RankGhostPrime: "Void Director"},
+	"YELLOW": {RankShadow: "Scout", RankPhantom: "Analyst", RankSpectre: "Tactician",
+		RankWraith: "Commander", RankRevenant: "Strategist", RankECLIPSE: "Overseer",
+		RankVoidLord: "Grand Marshal", RankGhostPrime: "Supreme Overlord"},
+}
+
+// rankLabel renders "Yellow — Supreme Overlord".
+func rankLabel(team string, rank Rank) string {
+	names, ok := rankNames[team]
+	if !ok {
+		names = rankNames["GRAY"]
+	}
+	title, ok := names[rank]
+	if !ok {
+		title = "Unknown"
+	}
+	teamName := strings.ToLower(team)
+	if teamName == "" {
+		teamName = "gray"
+	}
+	return strings.ToUpper(teamName[:1]) + teamName[1:] + " — " + title
+}
+
+// rankColor returns the team color, gray for guests.
+func rankColor(team string) string {
+	if c, ok := RANK_COLORS[team]; ok {
+		return c
+	}
+	return "#9aa4b2"
+}
+
+// ─────────────────────────────────────────────────────────────
+//  Permissions — the new access model:
+//  trust 0  → negotiation only
+//  trust 1+ → general and the matching layers
+// ─────────────────────────────────────────────────────────────
+
+// userCanAccess reports whether a user may read a room.
+func userCanAccess(u *User, trust int, roomID string) bool {
+	room := roomByID(roomID)
+	if room == nil {
+		return false
+	}
+	switch room.Type {
+	case "public":
+		return true
+	case "account":
+		return trust >= 1 || u.Admin
+	case "announcement":
+		return true
+	case "team":
+		return u.Admin || u.Team == room.Team
+	case "layer":
+		return (trust != 0 && trust <= room.Level) || (u.Admin && room.Level <= 4)
+	}
+	return false
+}
+
+// userCanPost reports whether a user may write in a room.
+func userCanPost(u *User, trust int, roomID string) bool {
+	if !userCanAccess(u, trust, roomID) {
+		return false
+	}
+	if room := roomByID(roomID); room != nil && room.Type == "announcement" {
+		return u.Admin || trust == 1
+	}
+	return true
+}
+
+// displayOf returns the custom nickname or the account display name.
+func displayOf(u *User) string {
+	var row DisplayName
+	if err := db.First(&row, "username = ?", u.Username).Error; err == nil && row.Name != "" {
+		return row.Name
+	}
+	if u.Display != "" {
+		return u.Display
+	}
+	return u.Username
+}
+
+// userAvatarURL resolves the profile picture: upload > custom URL > official.
+func userAvatarURL(username string) string {
+	var img AvatarImageRow
+	if err := db.First(&img, "username = ?", username).Error; err == nil {
+		return "/api/image/" + img.ImageID
+	}
+	var url AvatarURLRow
+	if err := db.First(&url, "username = ?", username).Error; err == nil && url.URL != "" {
+		return url.URL
+	}
+	return HARDCODED_AVATARS[username]
+}
+
+// userPayload is the public JSON shape of a user (same as Python).
+func userPayload(u *User, trust int) map[string]any {
+	return map[string]any{
+		"username":     u.Username,
+		"display":      displayOf(u),
+		"rank":         rankLabel(u.Team, Rank(u.Rank)),
+		"color":        rankColor(u.Team),
+		"team":         u.Team,
+		"admin":        u.Admin,
+		"avatar":       userAvatarURL(u.Username),
+		"trust_level":  trust,
+		"can_monitor":  u.Username == MonitorUser,
+	}
+}
+
+// roomsForUser builds the room list with per-room access flags.
+func roomsForUser(u *User, trust int) []map[string]any {
+	out := make([]map[string]any, 0, len(ROOMS))
+	for _, room := range ROOMS {
+		var image any
+		if room.Image != "" {
+			image = room.Image
+		}
+		out = append(out, map[string]any{
+			"id": room.ID, "name": room.Name, "desc": room.Desc,
+			"image": image, "type": room.Type, "category": room.Category,
+			"accessible": userCanAccess(u, trust, room.ID),
+			"can_post":   userCanPost(u, trust, room.ID),
+		})
+	}
+	return out
+}
