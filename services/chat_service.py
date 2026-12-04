@@ -6,12 +6,13 @@ import json
 import secrets
 import time
 from datetime import datetime
-from enum import IntEnum
 from pathlib import Path
 from typing import Optional
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
+
+from config import Rank, ACCOUNTS, MONITOR_USER
 
 # ============================================================
 #   Image config
@@ -89,7 +90,6 @@ TRUST_LEVELS: dict = {}
 
 
 def user_trust_level(username, account):
-    if account.get("guest"): return 0
     if username in TRUST_LEVELS: return TRUST_LEVELS[username]
     if account.get("team"): return 4
     return 0
@@ -101,7 +101,6 @@ def user_can_access(username, account, room_id):
     t = room.get("type")
     if t == "public": return True
     if account.get("admin"): return True
-    if account.get("guest"): return t == "announcement"
     if t == "account": return True
     if t == "announcement": return True
     if t == "team": return account.get("team") == room.get("team")
@@ -124,11 +123,6 @@ def user_can_post(username, account, room_id):
 STICKERS = list("♔♕♖♗♘♙♚♛♜♝♞♟♩♪♫♬ϟ☀☁☂☃⛇☽☾❄❆𖤓𖣔☏✈✎✏✐𓍝⚐⚑⚖𖠦𖠿𖣘𖠚𖥠𖣳𓊝⛀⛁⛂⛃⏎⇧⊞⌨⎗⎘⎙☺︎☹︎☠︎❣︎❤︎☘︎⛸︎♠︎♥︎♦︎♣︎♟︎⛷︎⛰︎⏱︎⏲︎⚜︎☯︎☢︎♡♢♤♧⚀⚁⚂⚃⚄⚅➊➋➌➍➎➏➐➑➒➓★☆✡✦✧⌑✩✪⍟❂✫✬✭✮✯✰☪⚝⛤⛥⛦⛧⬅⬆⬇")
 
 
-class Rank(IntEnum):
-    Shadow = 1; Phantom = 2; Spectre = 3; Wraith = 4
-    Revenat = 5; ECLIPSE = 6; VOID_LORD = 7; GHOST_PRIME = 8
-
-
 RED_RANKS    = {Rank.Shadow:"Spark",Rank.Phantom:"Glitch",Rank.Spectre:"Payload",Rank.Wraith:"Overload",Rank.Revenat:"Disruptor",Rank.ECLIPSE:"Exploit",Rank.VOID_LORD:"Blackout Harbinger",Rank.GHOST_PRIME:"Chaos Sovereign"}
 BLUE_RANKS   = {Rank.Shadow:"Shield",Rank.Phantom:"Lag",Rank.Spectre:"Freeze",Rank.Wraith:"Vanguard",Rank.Revenat:"Sentinel",Rank.ECLIPSE:"Purifier",Rank.VOID_LORD:"Iron Bastion",Rank.GHOST_PRIME:"Apex Defender"}
 GREEN_RANKS  = {Rank.Shadow:"Signal",Rank.Phantom:"Patch",Rank.Spectre:"Gatekeeper",Rank.Wraith:"Firewall",Rank.Revenat:"Encryption",Rank.ECLIPSE:"Architect",Rank.VOID_LORD:"High Inquisitor",Rank.GHOST_PRIME:"Fortress Master"}
@@ -137,23 +131,9 @@ YELLOW_RANKS = {Rank.Shadow:"Scout",Rank.Phantom:"Analyst",Rank.Spectre:"Tactici
 
 RANK_COLORS = {"RED":"#ff3b3b","BLUE":"#3b9bff","GREEN":"#2ecc71","GRAY":"#9aa4b2","YELLOW":"#f1c40f"}
 GOLD = "#ffd700"
-MONITOR_USER = "no.python"
-
-
-ACCOUNTS = {
-    "no.python": {"password":"Gh0st#9x7","rank":Rank.GHOST_PRIME,"team":"RED","admin":True,"display":"no.python"},
-    "amir":      {"password":"amir1010","rank":Rank.GHOST_PRIME,"team":"BLUE","admin":True},
-    "ez":        {"password":"ezez9010","rank":Rank.GHOST_PRIME,"team":"YELLOW","admin":True},
-    "taha":      {"password":"grtaha1020","rank":Rank.GHOST_PRIME,"team":"GRAY","admin":True},
-    "vexor":     {"password":"green10pez","rank":Rank.GHOST_PRIME,"team":"GREEN","admin":True},
-    "kjp":       {"password":"kjpkjp1010","rank":Rank.Phantom,"team":"GRAY","admin":False},
-    "mahan":     {"password":"mahan1050","rank":Rank.Phantom,"team":"YELLOW","admin":False},
-    "master":    {"password":"master104080","rank":Rank.Phantom,"team":"GREEN","admin":False},
-}
 
 
 def rank_label(account):
-    if account.get("guest"): return "Guest — No Section"
     team = account.get("team", "GRAY")
     rank = account.get("rank", Rank.Shadow)
     mapping = {"RED":RED_RANKS,"BLUE":BLUE_RANKS,"GREEN":GREEN_RANKS,"GRAY":GRAY_RANKS,"YELLOW":YELLOW_RANKS}
@@ -161,7 +141,6 @@ def rank_label(account):
 
 
 def rank_color(account):
-    if account.get("guest"): return "#9aa4b2"
     return RANK_COLORS.get(account.get("team", "GRAY"), "#9aa4b2")
 
 
@@ -277,7 +256,7 @@ class GhostDB:
             result.append({
                 "username": un, "display": display_of(un, acct),
                 "rank": rank_label(acct), "color": rank_color(acct),
-                "admin": acct.get("admin", False), "guest": acct.get("guest", False),
+                "admin": acct.get("admin", False),
                 "team": acct.get("team"), "muted": s.get("muted", False),
                 "avatar": user_avatar_url(un),
                 "trust_level": user_trust_level(un, acct), "ip": s.get("ip"),
@@ -463,24 +442,17 @@ def make_token(): return secrets.token_urlsafe(24)
 def verify_credentials(u, p):
     acc = ACCOUNTS.get(u)
     if acc and acc["password"] == p:
-        return {**acc, "guest": False}
+        return {k: v for k, v in acc.items() if k != "password"}
     return None
-
-
-def make_guest(u):
-    return {"password": None, "rank": Rank.Shadow, "team": None,
-            "admin": False, "display": u, "guest": True}
 
 
 def user_payload(username, account):
     return {"username": username, "display": display_of(username, account),
             "rank": rank_label(account), "color": rank_color(account),
             "team": account.get("team"), "admin": account.get("admin", False),
-            "guest": account.get("guest", False), "avatar": user_avatar_url(username),
+            "avatar": user_avatar_url(username),
             "trust_level": user_trust_level(username, account),
-            "can_monitor": username == MONITOR_USER,
-            # 👇 این خط جدید اضافه شود (پرچم تله) 👇
-            "is_guest_trap": username == MONITOR_USER and account.get("guest", False)}
+            "can_monitor": username == MONITOR_USER}
 
 
 def rooms_for_user(username, account):

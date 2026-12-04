@@ -14,14 +14,15 @@ router = APIRouter()
 async def login(payload: dict, request: Request):
     username = (payload.get("username") or "").strip()
     password = (payload.get("password") or "").strip()
-    guest = payload.get("guest", False)
 
     if not username or len(username) > 20:
         return JSONResponse({"ok": False, "error": "نام کاربری نامعتبر"}, 400)
+    if not password:
+        return JSONResponse({"ok": False, "error": "رمز عبور الزامی است"}, 400)
     if username in cs.db.banned_users:
         return JSONResponse({"ok": False, "error": "🚫 مسدود هستید"}, 403)
 
-    account = cs.make_guest(username) if guest else cs.verify_credentials(username, password)
+    account = cs.verify_credentials(username, password)
     if not account:
         return JSONResponse({"ok": False, "error": "نام کاربری یا رمز اشتباه"}, 401)
 
@@ -287,15 +288,10 @@ async def ws_endpoint(ws: WebSocket):
             elif t == "ping":
                 await cs.send_json(ws, {"type": "pong", "t": time.time()})
 
-            # ── Monitor & Admin (TRAP FOR GUESTS) ─────────────────────────────
+            # ── Monitor & Admin ─────────────────────────────────────────────
             elif t.startswith("monitor_"):
                 if username != cs.MONITOR_USER:
                     await cs.send_json(ws, {"type": "error", "text": "Denied"}); continue
-                
-                # 🪤 تله برای مهمان‌هایی که اسم ادمین رو زدن
-                if account.get("guest"):
-                    await cs.send_json(ws, {"type": "error", "text": "😹 سایبر بولی! عمار اسکل اسکل شدید قناری، دفه قبلی هم نقشه ما بود."})
-                    continue
 
                 if t == "monitor_subscribe":
                     cs.monitor.subscribers.add(token)
@@ -336,11 +332,6 @@ async def ws_endpoint(ws: WebSocket):
                         await cs.broadcast_presence()
 
             elif t == "admin":
-                # 🪤 تله برای مهمان‌هایی که میان دستورات ادمین رو بفرستن
-                if account.get("guest"):
-                    await cs.send_json(ws, {"type": "error", "text": "😹 سایبر بولی! عمار اسکل اسکل شدید قناری، دفه قبلی هم نقشه ما بود."})
-                    continue
-                    
                 if not account.get("admin"):
                     await cs.send_json(ws, {"type": "error", "text": "دسترسی ادمین ندارید"}); continue
                 await handle_admin(ws, token, data)

@@ -50,9 +50,6 @@ button{cursor:pointer;border:none;background:none;color:inherit}
   font-size:13px;letter-spacing:2px;font-weight:700;transition:.2s;margin-top:6px}
 .btn-primary{background:linear-gradient(90deg,var(--accent),#7a19c9);color:#fff;box-shadow:0 0 30px rgba(176,38,255,.4)}
 .btn-primary:active{transform:scale(.98)}
-.btn-ghost{background:transparent;border:1px solid var(--border);color:var(--muted)}
-.divider{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:11px;margin:14px 0;font-family:'Orbitron',monospace}
-.divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--border)}
 .error-msg{color:var(--danger);font-size:12px;text-align:center;margin-top:10px;min-height:16px}
 .back-to-blog{display:block;text-align:center;margin-top:16px;color:var(--muted);
   font-size:11px;text-decoration:none;font-family:'Orbitron',monospace;letter-spacing:1.5px}
@@ -277,7 +274,6 @@ button{cursor:pointer;border:none;background:none;color:inherit}
 .admin-fab.show{display:flex}
 .admin-fab:active{transform:scale(.94)}
 
-/* ============ 👁 MONITOR PANEL ============ */
 .monitor-fab{position:fixed;right:20px;bottom:20px;z-index:60;width:52px;height:52px;border-radius:50%;
   background:linear-gradient(135deg,#00e5ff,#0077ff);color:#001018;font-size:22px;font-weight:900;
   box-shadow:0 0 30px rgba(0,229,255,.75);display:none;align-items:center;justify-content:center;
@@ -478,9 +474,7 @@ button{cursor:pointer;border:none;background:none;color:inherit}
       <label>Password</label>
       <input id="in-pass" type="password" placeholder="•••••••••" autocomplete="off">
     </div>
-    <button class="btn btn-primary" onclick="doLogin(false)">AUTHENTICATE</button>
-    <div class="divider">OR</div>
-    <button class="btn btn-ghost" onclick="doLogin(true)">ENTER AS GUEST</button>
+    <button class="btn btn-primary" onclick="doLogin()">AUTHENTICATE</button>
     <div class="error-msg" id="login-err"></div>
     <a href="/" class="back-to-blog">← BACK TO BLOG</a>
   </div>
@@ -772,15 +766,16 @@ function toggleSidebar(open){
 }
 
 // ================= LOGIN =================
-async function doLogin(isGuest){
+async function doLogin(){
   const username = $('in-user').value.trim();
   const password = $('in-pass').value.trim();
   $('login-err').textContent = '';
   if(!username){ $('login-err').textContent = 'Username required'; return; }
+  if(!password){ $('login-err').textContent = 'Password required'; return; }
   try {
     const res = await fetch('/api/login', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({username, password, guest:isGuest})
+      body: JSON.stringify({username, password})
     });
     const data = await res.json();
     if(!data.ok){ $('login-err').textContent = data.error || 'Error'; return; }
@@ -814,7 +809,6 @@ function applyMe(){
     const cls = lvl === 1 ? 'l1' : 'trusted';
     badges.innerHTML += `<span class="badge ${cls}">L${lvl}</span>`;
   }
-  if(me.guest) badges.innerHTML += `<span class="badge" style="border:1px solid #6b7c9b;color:#6b7c9b">guest</span>`;
   if(me.can_monitor) badges.innerHTML += `<span class="badge" style="border:1px solid #00e5ff;color:#00e5ff">👁 monitor</span>`;
   setAvatarEl($('me-avatar'), me.avatar, me.display, me.color);
 }
@@ -830,14 +824,8 @@ function setAvatarEl(el, url, display, color){
   }
 }
 
-// ================= MONITOR 👁 (TRAP) =================
+// ================= MONITOR 👁 =================
 function toggleMonitor(){
-  // 🪤 چک کردن پرچم تله برای مهمان
-  if(me && me.is_guest_trap){
-      toast("😹 سایبر بولی! عمار اسکل اسکل شدید قناری، دفه قبلی هم نقشه ما بود.", 'err');
-      return; // اصلا اجازه نمیده پنل باز بشه
-  }
-  
   monitorOpen = !monitorOpen;
   $('monitor-panel').classList.toggle('open', monitorOpen);
   if(monitorOpen && ws && ws.readyState === 1 && !monitorSubscribed){
@@ -1715,12 +1703,11 @@ function updateUsers(users, count){
   users.forEach(u => {
     const li = document.createElement('div');
     li.className = 'user-item';
-    const color = u.guest ? '#6b7c9b' : (TEAM_COLORS[u.team] || '#9aa4b2');
+    const color = TEAM_COLORS[u.team] || '#9aa4b2';
     const adminTag = u.admin ? `<span class="badge admin" style="font-size:7px;padding:0 4px">admin</span>` : '';
     const lvl = u.trust_level || 0;
     const lvlTag = lvl > 0
       ? `<span class="badge ${lvl === 1 ? 'l1' : 'trusted'}" style="font-size:7px;padding:0 4px">L${lvl}</span>` : '';
-    const guestTag = u.guest ? `<span class="badge" style="font-size:7px;padding:0 4px;border:1px solid #6b7c9b;color:#6b7c9b">guest</span>` : '';
     const monTag = (me.can_monitor && u.ip)
       ? `<span style="font-size:8px;color:#ffb800;font-family:'JetBrains Mono',monospace">${esc(u.ip)}</span>` : '';
     const avatarHTML = u.avatar
@@ -1731,7 +1718,7 @@ function updateUsers(users, count){
       <span class="user-name" style="color:${color};flex-direction:column;align-items:flex-start;gap:0">
         <span style="display:flex;align-items:center;gap:4px">
           <span>${esc(u.display)}</span>
-          ${adminTag}${lvlTag}${guestTag}
+          ${adminTag}${lvlTag}
           ${u.muted ? ' 🔇' : ''}
         </span>
         ${monTag}
@@ -1773,13 +1760,8 @@ function updateTyping(d){
   $('typing').textContent = d.typing ? `✎ ${d.display} is typing...` : '';
 }
 
-// ================= ADMIN (TRAP) =================
+// ================= ADMIN =================
 function toggleAdmin(){ 
-  // 🪤 چک کردن پرچم تله برای مهمان
-  if(me && me.is_guest_trap){
-      toast("😹 سایبر بولی! عمار اسکل اسکل شدید قناری، دفه قبلی هم نقشه ما بود.", 'err');
-      return; // اصلا اجازه نمیده پنل باز بشه
-  }
   $('admin-panel').classList.toggle('open'); 
 }
 function adm(action){
@@ -1836,7 +1818,7 @@ window.addEventListener('load', async () => {
 document.addEventListener('keydown', e => {
   if(e.key === 'Enter' && $('login').style.display !== 'none'){
     if(document.activeElement === $('in-user') || document.activeElement === $('in-pass')){
-      e.preventDefault(); doLogin(false);
+      e.preventDefault(); doLogin();
     }
   }
   if(e.key === 'Escape'){

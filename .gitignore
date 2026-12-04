@@ -1,0 +1,16 @@
+# ── Sensitive config (passwords / accounts) ──
+
+
+# ── Python ──
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+.idea/
+.vscode/
+*.log
+.DS_Store
