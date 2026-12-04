@@ -140,7 +140,7 @@ func handleCreateGroup(live *LiveSession, data map[string]any) {
 	row := RoomRow{
 		ID: roomID, Name: name, Desc: desc, Image: stringOf(data["image"]),
 		Type: roomType, Category: category, Sort: 1000,
-		Owner: live.Username, Link: link, Public: public,
+		Owner: live.Username, Link: link, Invite: newToken(16), Public: public,
 	}
 	if err := db.Create(&row).Error; err != nil {
 		hub.sendJSON(live, map[string]any{"type": "error", "text": "ذخیره ناموفق بود"})
@@ -165,13 +165,22 @@ func handleCreateGroup(live *LiveSession, data map[string]any) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 func handleJoinRoom(live *LiveSession, data map[string]any) {
-	// Clients may join by room id OR by the public @link.
+	// Clients may join by room id, the public @link, or a private invite token.
 	roomID := strings.TrimSpace(stringOf(data["room_id"]))
 	link := strings.ToLower(strings.TrimSpace(stringOf(data["link"])))
+	invite := strings.TrimSpace(stringOf(data["invite"]))
 	if roomID == "" && link != "" {
 		var row RoomRow
 		if err := db.First(&row, "link = ?", link).Error; err != nil {
 			hub.sendJSON(live, map[string]any{"type": "error", "text": "چنین گروه یا کانالی وجود ندارد"})
+			return
+		}
+		roomID = row.ID
+	}
+	if roomID == "" && invite != "" {
+		var row RoomRow
+		if err := db.First(&row, "invite = ?", invite).Error; err != nil {
+			hub.sendJSON(live, map[string]any{"type": "error", "text": "لینک دعوت نامعتبر است یا باطل شده است"})
 			return
 		}
 		roomID = row.ID
@@ -185,8 +194,12 @@ func handleJoinRoom(live *LiveSession, data map[string]any) {
 	member := roomMember(room.ID, live.Username)
 	if member == nil {
 		if !room.Public && room.Owner != live.Username && !live.User.Admin {
-			hub.sendJSON(live, map[string]any{"type": "error", "text": "این اتاق خصوصی است — فقط با لینک دعوت"})
-			return
+			var inviteCount int64
+			db.Model(&RoomRow{}).Where("id = ? AND invite = ?", room.ID, invite).Count(&inviteCount)
+			if inviteCount == 0 {
+				hub.sendJSON(live, map[string]any{"type": "error", "text": "این اتاق خصوصی است — فقط با لینک دعوت"})
+				return
+			}
 		}
 		role := "member"
 		if room.Owner == live.Username {

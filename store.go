@@ -34,6 +34,7 @@ type User struct {
 	CanCreateGroup bool
 	Display        string `gorm:"size:32"`
 	TrustLevel     int    // 0 = negotiation only, 1+ = general & layers
+	LastSeen       int64  // unix time of the last WS activity (last-seen status)
 	CreatedAt      time.Time
 }
 
@@ -66,9 +67,12 @@ type Message struct {
 	ReplyColor   string `gorm:"size:16"`
 	ReplyDisplay string `gorm:"size:32"`
 	ReplyImage   bool
-	Pinned       bool  // pinned by a room admin (rooms only)
-	EditedAt     int64 // non-zero = the text was edited
-	CreatedAt    int64 `gorm:"index"`
+	ForwardFrom  string `gorm:"size:32"` // display name of the original author when forwarded
+	VoiceID      string `gorm:"size:64"` // image-table id of a recorded voice message
+	VoiceSecs    int    // voice message duration in seconds
+	Pinned       bool   // pinned by a room admin (rooms only)
+	EditedAt     int64  // non-zero = the text was edited
+	CreatedAt    int64  `gorm:"index"`
 }
 
 // DM is one private message between two users.
@@ -91,8 +95,11 @@ type DM struct {
 	ReplyColor   string `gorm:"size:16"`
 	ReplyDisplay string `gorm:"size:32"`
 	ReplyImage   bool
-	EditedAt     int64 // non-zero = the text was edited
-	CreatedAt    int64 `gorm:"index"`
+	ForwardFrom  string `gorm:"size:32"` // display name of the original author when forwarded
+	VoiceID      string `gorm:"size:64"` // image-table id of a recorded voice message
+	VoiceSecs    int    // voice message duration in seconds
+	EditedAt     int64  // non-zero = the text was edited
+	CreatedAt    int64  `gorm:"index"`
 }
 
 // Image is an uploaded picture stored as base64 (same as the Python version).
@@ -127,6 +134,7 @@ type RoomRow struct {
 	Sort     int
 	Owner    string `gorm:"size:32;index"`
 	Link     string `gorm:"size:40;index"` // uniqueness enforced in code
+	Invite   string `gorm:"size:32;index"` // revocable invite token (regenerated on demand)
 	Public   bool
 }
 
@@ -138,6 +146,30 @@ type ReactionRow struct {
 	MsgID    uint   `gorm:"uniqueIndex:idx_reaction"`
 	Username string `gorm:"size:32;uniqueIndex:idx_reaction"`
 	Emoji    string `gorm:"size:8;uniqueIndex:idx_reaction"`
+}
+
+// ReadRow stores how far a user has read one chat. Chat is the room id for
+// rooms and the "a|b" conversation key for direct messages.
+type ReadRow struct {
+	ID       uint   `gorm:"primaryKey;autoIncrement"`
+	Username string `gorm:"size:32;uniqueIndex:idx_read"`
+	Chat     string `gorm:"size:60;uniqueIndex:idx_read"`
+	LastID   uint
+}
+
+// DraftRow is one unsent input box text per chat, kept across restarts.
+type DraftRow struct {
+	ID       uint   `gorm:"primaryKey;autoIncrement"`
+	Username string `gorm:"size:32;uniqueIndex:idx_draft"`
+	Chat     string `gorm:"size:60;uniqueIndex:idx_draft"`
+	Text     string `gorm:"size:800"`
+}
+
+// BlockRow silences direct messages from one user to another.
+type BlockRow struct {
+	ID       uint   `gorm:"primaryKey;autoIncrement"`
+	Username string `gorm:"size:32;uniqueIndex:idx_block"` // the blocking user
+	Blocked  string `gorm:"size:32;uniqueIndex:idx_block"` // the blocked user
 }
 
 // RoomMember is one user inside a user-created room.
@@ -235,7 +267,7 @@ func openStore() {
 		&User{}, &Session{}, &Message{}, &DM{}, &Image{},
 		&Post{}, &Comment{}, &ViewRow{}, &Visitor{}, &BanRow{},
 		&DisplayName{}, &AvatarURLRow{}, &AvatarImageRow{}, &RoomRow{},
-		&RoomMember{}, &ReactionRow{},
+		&RoomMember{}, &ReactionRow{}, &ReadRow{}, &DraftRow{}, &BlockRow{},
 	}
 	if err := db.AutoMigrate(tables...); err != nil {
 		log.Fatal("cannot migrate database: ", err)

@@ -25,6 +25,7 @@ type LiveSession struct {
 	Send     chan []byte
 	close    sync.Once
 	done     chan struct{}
+	lastSync int64 // last time this session flushed User.LastSeen (own goroutine only)
 }
 
 // Hub tracks every live session and broadcasts to them.
@@ -248,6 +249,7 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 		db.Save(sessRow)
 	}
 	trust := trustLevelOf(user)
+	touchLastSeen(user.Username)
 
 	live := &LiveSession{
 		Token: token, Username: user.Username, User: user,
@@ -274,6 +276,8 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 		"rooms": roomsForUser(user, trust), "history": history,
 		"pinned":     pinned,
 		"dm_history": allDMsFor(user.Username), "stickers": STICKERS,
+		"reads": readsFor(user.Username), "drafts": draftsFor(user.Username),
+		"last_seen": lastSeenMap(),
 	})
 
 	hub.broadcast(map[string]any{
@@ -291,6 +295,11 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 		var data map[string]any
 		if json.Unmarshal(raw, &data) != nil {
 			continue
+		}
+		// Keep the last-seen column fresh (one small write per minute).
+		if ts := time.Now().Unix(); ts-live.lastSync > 60 {
+			live.lastSync = ts
+			touchLastSeen(live.Username)
 		}
 		msgType, _ := data["type"].(string)
 
@@ -338,6 +347,16 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 			handleReact(live, data)
 		case "pin":
 			handlePin(live, data)
+		case "forward":
+			handleForward(live, data)
+		case "read":
+			handleRead(live, data)
+		case "save_draft":
+			handleSaveDraft(live, data)
+		case "block":
+			handleBlock(live, data)
+		case "room_invite_reset":
+			handleInviteReset(live, data)
 		case "edit_message":
 			handleEditMessage(live, data)
 		case "delete_message":
@@ -392,6 +411,7 @@ func onDisconnect(token string) {
 	monitor.mu.Lock()
 	delete(monitor.subscribers, token)
 	monitor.mu.Unlock()
+	touchLastSeen(user.Username)
 	_ = row
 	hub.broadcast(map[string]any{
 		"type": "system", "text": "💨 " + displayOf(user) + " left",
@@ -440,11 +460,16 @@ func handleRoomMessage(live *LiveSession, data map[string]any) bool {
 	if imageID != "" && !imageExists(imageID) {
 		imageID = ""
 	}
-	if text == "" && imageID == "" {
+	voiceID, _ := data["voice_id"].(string)
+	if voiceID != "" && !imageExists(voiceID) {
+		voiceID = ""
+	}
+	if text == "" && imageID == "" && voiceID == "" {
 		return true
 	}
 
 	msg := buildMessage(live, roomID, text, imageID, data)
+	msg.VoiceID, msg.VoiceSecs = voiceFields(data, voiceID)
 	db.Create(&msg)
 	out := messageJSON(&msg)
 	attachReactions("message", []map[string]any{out})
@@ -471,17 +496,27 @@ func handleDM(live *LiveSession, data map[string]any) bool {
 		hub.sendJSON(live, map[string]any{"type": "error", "text": "کاربر مسدود است"})
 		return true
 	}
+	// The receiver may have silenced this sender.
+	if toUser != live.Username && isBlocked(toUser, live.Username) {
+		hub.sendJSON(live, map[string]any{"type": "error", "text": "پیام شما به این کاربر مسدود است"})
+		return true
+	}
 
 	text := truncate(strings.TrimSpace(stringOf(data["text"])), 800)
 	imageID, _ := data["image_id"].(string)
 	if imageID != "" && !imageExists(imageID) {
 		imageID = ""
 	}
-	if text == "" && imageID == "" {
+	voiceID, _ := data["voice_id"].(string)
+	if voiceID != "" && !imageExists(voiceID) {
+		voiceID = ""
+	}
+	if text == "" && imageID == "" && voiceID == "" {
 		return true
 	}
 
 	dm := buildDM(live, toUser, text, imageID, data)
+	dm.VoiceID, dm.VoiceSecs = voiceFields(data, voiceID)
 	db.Create(&dm)
 	out := dmJSON(&dm)
 	attachReactions("dm", []map[string]any{out})
@@ -571,10 +606,34 @@ func buildDM(live *LiveSession, toUser, text, imageID string, data map[string]an
 	return d
 }
 
+// voiceFields validates the voice attachment of an outgoing message.
+func voiceFields(data map[string]any, voiceID string) (string, int) {
+	if voiceID == "" {
+		return "", 0
+	}
+	secs := 0
+	if n := numberOrNil(data["voice_secs"]); n != nil {
+		secs = int(*n)
+	}
+	return voiceID, secs
+}
+
 // numberOrNil extracts an unsigned number from a JSON value (id fields).
 func numberOrNil(v any) *uint {
 	switch n := v.(type) {
 	case float64:
+		if n > 0 {
+			u := uint(n)
+			return &u
+		}
+	case int:
+		if n > 0 {
+			u := uint(n)
+			return &u
+		}
+	case uint:
+		return &n
+	case uint64:
 		if n > 0 {
 			u := uint(n)
 			return &u
@@ -632,7 +691,7 @@ func replyToJSON(id uint, display, text, color string, hasImage bool) any {
 
 // messageJSON is the client-side shape of one room message.
 func messageJSON(m *Message) map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		"id": m.ID, "time": timeOf(m.CreatedAt), "ts": float64(m.CreatedAt),
 		"channel": m.Channel, "username": m.Username, "display": m.Display,
 		"color": m.Color, "rank_text": m.RankText, "text": m.Text,
@@ -641,6 +700,14 @@ func messageJSON(m *Message) map[string]any {
 		"reply_to":  replyToJSON(m.ReplyID, m.ReplyDisplay, m.ReplyText, m.ReplyColor, m.ReplyImage),
 		"edited_at": editedOrNull(m.EditedAt),
 	}
+	if m.ForwardFrom != "" {
+		out["forwarded_from"] = m.ForwardFrom
+	}
+	if m.VoiceID != "" {
+		out["voice_id"] = m.VoiceID
+		out["voice_secs"] = m.VoiceSecs
+	}
+	return out
 }
 
 // editedOrNull renders the edit timestamp (null when never edited).
@@ -653,7 +720,7 @@ func editedOrNull(ts int64) any {
 
 // dmJSON is the client-side shape of one private message.
 func dmJSON(d *DM) map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		"id": d.ID, "time": timeOf(d.CreatedAt), "ts": float64(d.CreatedAt),
 		"sender": d.Sender, "receiver": d.Receiver, "user": d.Username,
 		"display": d.Display, "color": d.Color, "rank_text": d.RankText,
@@ -662,6 +729,14 @@ func dmJSON(d *DM) map[string]any {
 		"reply_to":  replyToJSON(d.ReplyID, d.ReplyDisplay, d.ReplyText, d.ReplyColor, d.ReplyImage),
 		"edited_at": editedOrNull(d.EditedAt),
 	}
+	if d.ForwardFrom != "" {
+		out["forwarded_from"] = d.ForwardFrom
+	}
+	if d.VoiceID != "" {
+		out["voice_id"] = d.VoiceID
+		out["voice_secs"] = d.VoiceSecs
+	}
+	return out
 }
 
 // roomHistory returns the last 150 messages of a room, oldest first.

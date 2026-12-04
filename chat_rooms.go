@@ -21,6 +21,7 @@ type Room struct {
 	Category string // channel / group
 	Owner    string // only for user-created rooms
 	Link     string // public @id (user-created rooms)
+	Invite   string // revocable private invite token (user-created rooms)
 	Public   bool   // user-created rooms: joinable without invite
 }
 
@@ -50,7 +51,7 @@ func reloadRooms() {
 			ID: row.ID, Name: row.Name, Desc: row.Desc, Image: row.Image,
 			Type: row.Type, Team: row.Team, Level: row.Level,
 			Category: row.Category, Owner: row.Owner,
-			Link: row.Link, Public: row.Public,
+			Link: row.Link, Invite: row.Invite, Public: row.Public,
 		})
 	}
 	roomCache.Lock()
@@ -301,6 +302,10 @@ func roomsForUser(u *User, trust int) []map[string]any {
 			role := roomMemberRole(room.ID, u.Username)
 			entry["my_role"] = role
 			entry["can_manage_room"] = u.Admin || role == "owner" || role == "admin"
+			// The revocable invite token is only shown to room managers.
+			if entry["can_manage_room"] == true && room.Invite != "" {
+				entry["invite"] = room.Invite
+			}
 		}
 		out = append(out, entry)
 	}

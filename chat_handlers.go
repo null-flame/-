@@ -160,7 +160,8 @@ func handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	mime := strings.ToLower(strings.TrimSpace(body.Mime))
 	switch mime {
-	case "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp":
+	case "image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp",
+		"audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg":
 	default:
 		jsonError(w, 400, "فرمت پشتیبانی نمی‌شود")
 		return

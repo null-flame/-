@@ -208,6 +208,17 @@ button{cursor:pointer;border:none;background:none;color:inherit}
 .msg-time{font-size:9px;color:var(--muted);font-family:'Orbitron',monospace;margin-left:auto}
 .msg-text{font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
 .msg-text.sticker{font-size:28px;line-height:1.2;padding:3px 0}
+.msg-fwd{font-size:11px;color:var(--muted);margin-bottom:3px}
+.msg-fwd b{color:var(--accent)}
+.msg-voice{display:block;margin-top:4px;max-width:260px;height:34px}
+.rec-dot{width:9px;height:9px;border-radius:50%;background:var(--danger);
+  display:inline-block;animation:pulseRec 1s infinite}
+@keyframes pulseRec{50%{opacity:.25}}
+#rec-bar{display:none;align-items:center;gap:8px;padding:6px 14px;
+  background:rgba(255,59,59,.12);border-top:1px solid rgba(255,59,59,.3);font-size:12px}
+.rec-btn{border:1px solid var(--border);background:rgba(5,7,13,.5);color:var(--text);
+  border-radius:7px;padding:4px 10px;cursor:pointer;font-size:11px}
+.rec-btn.send{border-color:var(--success);color:var(--success)}
 .msg-image{max-width:100%;max-height:340px;border-radius:8px;margin-top:5px;cursor:zoom-in;display:block;border:1px solid var(--border)}
 .msg-image.only{margin-top:0}
 .msg-reply{padding:5px 9px;margin-bottom:5px;border-left:3px solid currentColor;
@@ -587,6 +598,7 @@ button{cursor:pointer;border:none;background:none;color:inherit}
           <div class="subtitle" id="ch-desc"></div>
         </div>
       </div>
+      <button class="menu-btn" id="dm-block-btn" style="display:none" onclick="toggleBlockCurrent()" title="Block / unblock">🚫</button>
       <button class="menu-btn" onclick="toggleSearch()" title="Search">🔍</button>
       <div class="status"><span class="pulse"></span> <span id="conn-status">connected</span></div>
     </div>
@@ -627,13 +639,30 @@ button{cursor:pointer;border:none;background:none;color:inherit}
 
     <div id="announce-notice" style="display:none">🔒 ANNOUNCEMENT CHANNEL — READ ONLY (L1 admins only can post)</div>
 
+    <div id="rec-bar">
+      <span class="rec-dot"></span><span id="rec-time">0:00</span>
+      <button type="button" class="rec-btn send" onclick="finishRecord(true)">SEND</button>
+      <button type="button" class="rec-btn" onclick="finishRecord(false)">CANCEL</button>
+    </div>
+
     <form id="input-bar" onsubmit="sendMessage(event)">
       <button type="button" class="icon-btn" onclick="pickChatImage()" title="Image">📎</button>
       <button type="button" class="icon-btn" onclick="toggleStickers()" title="Stickers">☺</button>
+      <button type="button" class="icon-btn" id="mic-btn" onclick="toggleRecord()" title="Voice message">🎤</button>
       <input id="input" placeholder="Type a message..." autocomplete="off" disabled>
       <button class="send-btn" type="submit">SEND</button>
     </form>
   </main>
+</div>
+
+<div class="modal-overlay" id="fwd-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <span>➬ FORWARD MESSAGE</span>
+      <button onclick="closeForward()">✕</button>
+    </div>
+    <div id="fwd-list" style="max-height:320px;overflow-y:auto"></div>
+  </div>
 </div>
 
 <div id="sticker-panel">
@@ -844,6 +873,8 @@ button{cursor:pointer;border:none;background:none;color:inherit}
         <label>Invite & settings</label>
         <div class="modal-btns" style="margin:0">
           <button class="primary" onclick="copyJoinLink()">🔗 Copy invite link</button>
+          <button onclick="copyPrivateInvite()">✉ Private invite</button>
+          <button onclick="resetInvite()">♻ Reset invite</button>
           <button onclick="toggleRoomEdit()">✎ Settings</button>
         </div>
       </div>
@@ -905,6 +936,13 @@ let currentView = { type: 'none' };   // 'none' = no chat opened yet
 let rooms = [], stickers = [];
 let pinnedByRoom = {};                // room id -> pinned message (or null)
 let messagesByRoom = {}, dmHistory = {}, dmUnread = {};
+let readsByChat = {};           // chat key -> last read message id
+let drafts = {};                // chat key -> unsent input text
+let lastSeenMap = {};           // username -> last activity unix time
+let draftTimer = null;
+let mediaRec = null, recChunks = [], recTimer = null, recStart = 0;
+let forwardingMsg = null;       // message being forwarded
+let blockedByMe = {};           // username -> I blocked them
 let msgCache = new Map();
 let onlineUsers = [];
 const userDirectory = {};
@@ -1336,6 +1374,9 @@ function handle(d){
       messagesByRoom = d.history;
       dmHistory = d.dm_history || {};
       dmUnread = {};
+      readsByChat = d.reads || {};
+      drafts = d.drafts || {};
+      lastSeenMap = d.last_seen || {};
       msgCache.clear();
       pinnedByRoom = d.pinned || {};
       const cur = currentView.type === 'room'
@@ -1346,12 +1387,17 @@ function handle(d){
       }
       renderSidebarRooms(); renderDMList(); renderStickers();
       updatePinBar();
-      updateHeader(); renderCurrentView();
+      updateHeader(); renderCurrentView(); restoreDraft();
       // A join link (/chat#/join/<@id>) was opened — join that room now.
       const joinMatch = location.hash.match(/^#\/join\/([A-Za-z0-9_]+)/);
       if(joinMatch){
         history.replaceState(null, '', '/chat');
-        ws.send(JSON.stringify({type:'join_room', link: joinMatch[1].toLowerCase()}));
+        const tok = joinMatch[1];
+        if(tok.startsWith('@')){
+          ws.send(JSON.stringify({type:'join_room', link: tok.slice(1).toLowerCase()}));
+        } else {
+          ws.send(JSON.stringify({type:'join_room', invite: tok}));
+        }
       }
       if(me.can_monitor){
         $('monitor-fab').classList.add('show');
@@ -1401,6 +1447,25 @@ function handle(d){
       break;
     }
 
+    case 'room_read':
+      readsByChat[d.room] = Math.max(readsByChat[d.room] || 0, Number(d.last_id) || 0);
+      renderSidebarRooms();
+      break;
+    case 'dm_read':
+      readsByChat[d.chat] = Math.max(readsByChat[d.chat] || 0, Number(d.last_id) || 0);
+      if(currentView.type === 'dm') updateHeader();
+      renderDMList();
+      break;
+    case 'block_state':
+      blockedByMe[d.username] = d.blocked;
+      if(currentView.type === 'dm' && currentView.username === d.username) updateHeader();
+      break;
+    case 'room_invite': {
+      const url = location.origin + '/chat#/join/' + d.invite;
+      copyText(url);
+      toast('New invite link copied \u2014 old ones are dead', 'ok');
+      break;
+    }
     case 'system': addSystem(d.text, d.color); break;
     case 'presence': updateUsers(d.users, d.count); break;
     case 'typing':
@@ -1604,6 +1669,10 @@ function renderSidebarRooms(){
   gList.innerHTML = '';
   rooms.forEach(r => {
     const active = currentView.type === 'room' && currentView.id === r.id;
+    const list = messagesByRoom[r.id] || [];
+    const readID = readsByChat[r.id] || 0;
+    let unread = 0;
+    for(const m of list){ if(m.id > readID && m.user !== me.username) unread++; }
     const div = document.createElement('div');
     div.className = 'channel-item' + (active ? ' active' : '') + (!r.accessible ? ' locked' : '');
     const icon = r.image
@@ -1620,6 +1689,7 @@ function renderSidebarRooms(){
         <div class="channel-name">${esc(r.name)} ${announceTag}${roleTag}</div>
         <div class="channel-desc">${r.link ? '@' + esc(r.link) : esc(r.desc)}</div>
       </div>
+      ${unread ? `<span class="unread-badge">${unread}</span>` : ''}
       ${r.can_manage_room
         ? `<button class="msg-act" title="Manage" onclick="event.stopPropagation();openRoomManage('${r.id}')">⚙</button>`
         : ''}
@@ -1637,6 +1707,7 @@ function switchRoom(rid){
   currentView = { type:'room', id: rid };
   cancelReply(); cancelEdit();
   updateHeader(); renderSidebarRooms(); renderDMList(); renderCurrentView();
+  sendRead(); restoreDraft();
   toggleSidebar(false);
 }
 function openDM(username){
@@ -1645,11 +1716,46 @@ function openDM(username){
   if(!dmHistory[username]) dmHistory[username] = [];
   cancelReply();
   updateHeader(); renderSidebarRooms(); renderDMList(); renderCurrentView();
+  sendRead(); restoreDraft();
   toggleSidebar(false);
+}
+
+// chatKey is the storage key of the current chat (room id or "dm:<user>").
+function chatKey(){
+  if(currentView.type === 'room') return currentView.id;
+  if(currentView.type === 'dm') return 'dm:' + currentView.username;
+  return null;
+}
+function sendRead(){
+  if(!ws || ws.readyState !== 1) return;
+  if(currentView.type === 'room'){
+    const list = messagesByRoom[currentView.id] || [];
+    if(list.length) ws.send(JSON.stringify({type:'read', room: currentView.id, last_id: list[list.length-1].id}));
+  } else if(currentView.type === 'dm' && currentView.username !== me.username){
+    const list = dmHistory[currentView.username] || [];
+    if(list.length) ws.send(JSON.stringify({type:'read', dm: currentView.username, last_id: list[list.length-1].id}));
+  }
+}
+function restoreDraft(){
+  const k = chatKey();
+  $('input').value = (k && drafts[k]) || '';
+}
+function saveDraftNow(){
+  const k = chatKey();
+  if(!k || !ws || ws.readyState !== 1) return;
+  drafts[k] = $('input').value.trim();
+  ws.send(JSON.stringify({type:'save_draft', chat: k, text: drafts[k]}));
+}
+function clearDraft(){
+  const k = chatKey();
+  if(!k) return;
+  delete drafts[k];
+  if(ws && ws.readyState === 1) ws.send(JSON.stringify({type:'save_draft', chat: k, text: ''}));
 }
 
 function updateHeader(){
   const noticeEl = $('announce-notice');
+  $('dm-block-btn').style.display = 'none';
   if(currentView.type === 'none'){
     $('ch-name').textContent = 'Ghost Messenger';
     $('ch-desc').textContent = 'Create a group or channel, or open a DM';
@@ -1697,10 +1803,32 @@ function updateHeader(){
     const color = info ? info.color : '#9aa4b2';
     $('ch-name').textContent = '✉ ' + display;
     $('ch-name').style.color = color;
-    $('ch-desc').textContent = online ? 'Direct message · online' : 'Direct message';
+    let sub;
+    if(online) sub = 'Direct message · online';
+    else {
+      const ls = lastSeenMap[un];
+      if(ls){
+        const mins = Math.floor((Date.now()/1000 - ls) / 60);
+        sub = 'Direct message · last seen ' + (mins < 1 ? 'just now'
+          : mins < 60 ? mins + 'm ago'
+          : mins < 1440 ? Math.floor(mins/60) + 'h ago'
+          : Math.floor(mins/1440) + 'd ago');
+      } else sub = 'Direct message';
+    }
+    if(blockedByMe[un]) sub += ' · 🚫 BLOCKED';
+    else {
+      const key = [me.username, un].sort().join('|');
+      const list = dmHistory[un] || [];
+      const lastMine = [...list].reverse().find(m => m.sender === me.username);
+      if(lastMine && (readsByChat[key] || 0) >= lastMine.id) sub += ' · ✓✓ seen';
+    }
+    $('ch-desc').textContent = sub;
     setAvatarEl($('ch-icon'), info ? info.avatar : null, display.charAt(0).toUpperCase(), color);
     noticeEl.style.display = 'none';
     if(!me.muted) $('input').disabled = false;
+    $('dm-block-btn').style.display = '';
+    $('dm-block-btn').textContent = blockedByMe[un] ? '🔓' : '🚫';
+    return;
   }
 }
 
@@ -1748,7 +1876,8 @@ function renderDMList(){
     const display = isSaved ? '🔖 Saved Messages' : (info.display || un);
     const color = info.color || '#9aa4b2';
     const active = currentView.type === 'dm' && currentView.username === un;
-    const unread = dmUnread[un] || 0;
+    const readID = readsByChat[[me.username, un].sort().join('|')] || 0;
+    const unread = dmUnread[un] || msgs.filter(m => m.id > readID && m.sender !== me.username).length;
     const div = document.createElement('div');
     div.className = 'channel-item' + (active ? ' active' : '');
     const avatarHTML = info.avatar
@@ -1758,7 +1887,7 @@ function renderDMList(){
       <div class="channel-icon" style="border-color:${color};color:${color}">${avatarHTML}</div>
       <div class="channel-info">
         <div class="channel-name" style="color:${color}">${esc(display)}</div>
-        <div class="channel-desc">${esc(last ? (last.text || '📷 image') : '')}</div>
+        <div class="channel-desc">${esc(last ? (last.text || (last.voice_id ? '🎤 voice' : '📷 image')) : '')}</div>
       </div>
       ${unread ? `<span class="unread-badge">${unread}</span>` : ''}
     `;
@@ -1784,6 +1913,9 @@ function renderMessage(m){
   const lvlTag = lvl > 0
     ? `<span class="badge ${lvl === 1 ? 'l1' : 'trusted'}">L${lvl}</span>` : '';
 
+  const fwdHTML = m.forwarded_from
+    ? `<div class="msg-fwd">➬ <b>${esc(m.forwarded_from)}</b></div>` : '';
+
   let replyHTML = '';
   if(m.reply_to){
     replyHTML = `
@@ -1799,6 +1931,8 @@ function renderMessage(m){
     imgHTML = `<img class="msg-image${m.text ? '' : ' only'}" src="/api/image/${m.image_id}"
                    onclick="openLightbox('/api/image/${m.image_id}')" loading="lazy" alt="">`;
   }
+  const voiceHTML = m.voice_id
+    ? `<audio class="msg-voice" controls preload="none" src="/api/image/${m.voice_id}"></audio>` : '';
 
   const isSticker = m.text && m.text.length <= 2 && stickers.includes(m.text);
   const editedTag = m.edited_at ? '<span class="msg-edited">(edited)</span>' : '';
@@ -1816,7 +1950,8 @@ function renderMessage(m){
   const room = currentView.type === 'room' ? rooms.find(x => x.id === currentView.id) : null;
   const mayPin = target === 'message' && (me.admin || (room && room.can_manage_room));
 
-  let actions = `<button class="msg-act" onclick="sendReact(${m.id},'👍')" title="+1">👍</button>` +
+  let actions = `<button class="msg-act" onclick="startForward(${m.id})" title="Forward">➬</button>` +
+    `<button class="msg-act" onclick="sendReact(${m.id},'👍')" title="+1">👍</button>` +
     `<button class="msg-act" onclick="sendReact(${m.id},'❤️')" title="Heart">❤️</button>` +
     `<button class="msg-act" onclick="sendReact(${m.id},'🔥')" title="Fire">🔥</button>` +
     `<button class="msg-act" onclick="startReply(${m.id})" title="Reply">↩</button>`;
@@ -1836,7 +1971,7 @@ function renderMessage(m){
         ${adminTag}${lvlTag}
         <span class="msg-time">${m.time}</span>
       </div>
-      ${replyHTML}${imgHTML}${textHTML}${chips}
+      ${fwdHTML}${replyHTML}${imgHTML}${voiceHTML}${textHTML}${chips}
     </div>
     <div class="msg-actions">${actions}</div>
   `;
@@ -1897,15 +2032,18 @@ function sendMessage(e){
     if(replyingTo) payload.reply_to = replyingTo.id;
     ws.send(JSON.stringify(payload));
   }
-  input.value = ''; cancelReply(); sendTyping(false);
+  input.value = ''; cancelReply(); sendTyping(false); clearDraft();
 }
 $('input').addEventListener('input', () => {
   if(!ws || ws.readyState !== 1) return;
-  if(currentView.type !== 'room') return;
-  const now = Date.now();
-  if(now - lastTypingSent > 1200){ sendTyping(true); lastTypingSent = now; }
-  clearTimeout(typingTimer);
-  typingTimer = setTimeout(()=>sendTyping(false), 1500);
+  if(currentView.type === 'room'){
+    const now = Date.now();
+    if(now - lastTypingSent > 1200){ sendTyping(true); lastTypingSent = now; }
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(()=>sendTyping(false), 1500);
+  }
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(saveDraftNow, 700);
 });
 $('input').addEventListener('paste', async (e) => {
   const items = e.clipboardData?.items;
@@ -2254,6 +2392,130 @@ function copyJoinLink(){
     .then(() => toast('🔗 ' + url, 'ok'))
     .catch(() => toast('🔗 ' + url, 'ok'));
 }
+// ================= FORWARD =================
+function startForward(id){
+  const m = msgCache.get(id);
+  if(!m || !ws || ws.readyState !== 1) return;
+  forwardingMsg = m;
+  const list = $('fwd-list');
+  list.innerHTML = '';
+  const add = (label, icon, fn) => {
+    const d = document.createElement('div');
+    d.className = 'channel-item';
+    d.innerHTML = `<div class="channel-icon">${icon}</div>
+      <div class="channel-info"><div class="channel-name">${esc(label)}</div></div>`;
+    d.onclick = fn;
+    list.appendChild(d);
+  };
+  add('🔖 Saved Messages', '🔖', () => sendForwardTo('dm', me.username));
+  rooms.filter(r => r.accessible && r.can_post)
+       .forEach(r => add(r.name, r.category === 'channel' ? '📢' : '#', () => sendForwardTo('room', r.id)));
+  Object.keys(dmHistory).filter(u => u !== me.username).forEach(u => {
+    const info = userDirectory[u] || {};
+    add(info.display || u, info.avatar
+      ? `<img src="${info.avatar}" alt="" referrerpolicy="no-referrer">`
+      : esc((info.display || u).charAt(0).toUpperCase()), () => sendForwardTo('dm', u));
+  });
+  $('fwd-modal').classList.add('show');
+}
+function sendForwardTo(kind, dest){
+  if(!forwardingMsg || !ws || ws.readyState !== 1) return;
+  const payload = {type:'forward', message_id: forwardingMsg.id, target: kind};
+  if(kind === 'room') payload.channel = dest; else payload.to = dest;
+  ws.send(JSON.stringify(payload));
+  closeForward();
+  toast('Forwarded', 'ok');
+}
+function closeForward(){ forwardingMsg = null; $('fwd-modal').classList.remove('show'); }
+
+// ================= BLOCK =================
+function toggleBlockCurrent(){
+  if(currentView.type !== 'dm' || currentView.username === me.username) return;
+  const un = currentView.username;
+  const next = !blockedByMe[un];
+  blockedByMe[un] = next;
+  ws.send(JSON.stringify({type:'block', username: un, blocked: next}));
+  toast(next ? '🚫 ' + un + ' blocked' : '🔓 ' + un + ' unblocked', next ? 'err' : 'ok');
+  updateHeader();
+}
+
+// ================= PRIVATE INVITE =================
+function copyPrivateInvite(){
+  const r = rooms.find(x => x.id === managingRoom);
+  if(!r || !r.invite) return;
+  const url = location.origin + '/chat#/join/' + r.invite;
+  (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject())
+    .then(() => toast('\u2709 ' + url, 'ok'))
+    .catch(() => toast('\u2709 ' + url, 'ok'));
+}
+function resetInvite(){
+  if(!managingRoom || !ws || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({type:'room_invite_reset', room_id: managingRoom}));
+}
+
+// ================= VOICE MESSAGES =================
+async function toggleRecord(){
+  if(mediaRec){ finishRecord(true); return; }
+  if(!navigator.mediaDevices || !window.MediaRecorder){
+    toast('Voice recording is not supported here', 'err'); return;
+  }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio:true}); }
+  catch(e){ toast('Microphone access denied', 'err'); return; }
+  recChunks = [];
+  mediaRec = new MediaRecorder(stream);
+  mediaRec.ondataavailable = e => { if(e.data && e.data.size) recChunks.push(e.data); };
+  mediaRec.start();
+  recStart = Date.now();
+  $('rec-bar').style.display = 'flex';
+  $('mic-btn').style.color = 'var(--danger)';
+  recTimer = setInterval(() => {
+    const t = Math.floor((Date.now() - recStart) / 1000);
+    $('rec-time').textContent = Math.floor(t/60) + ':' + String(t%60).padStart(2,'0');
+    if(t >= 60) finishRecord(true);
+  }, 250);
+}
+async function finishRecord(send){
+  if(!mediaRec) return;
+  clearInterval(recTimer);
+  $('rec-bar').style.display = 'none';
+  $('mic-btn').style.color = '';
+  const rec = mediaRec;
+  mediaRec = null;
+  const secs = Math.max(1, Math.round((Date.now() - recStart) / 1000));
+  const stopped = new Promise(res => {
+    const prev = rec.onstop;
+    rec.onstop = () => {
+      try { rec.stream.getTracks().forEach(t => t.stop()); } catch(e) {}
+      if(prev) prev();
+      res();
+    };
+  });
+  rec.stop();
+  await stopped;
+  if(!send) return;
+  const blob = new Blob(recChunks, {type: rec.mimeType || 'audio/webm'});
+  if(blob.size > 800 * 1024){ toast('Voice too large (max 800KB)', 'err'); return; }
+  const data = await new Promise(res => {
+    const r = new FileReader();
+    r.onload = () => res(r.result.split(',')[1]);
+    r.readAsDataURL(blob);
+  });
+  const res = await fetch('/api/upload', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ token: me.token, data, mime: blob.type || 'audio/webm', kind: 'chat' })
+  });
+  const j = await res.json();
+  if(!j.ok){ toast(j.error || 'Upload error', 'err'); return; }
+  if(!ws || ws.readyState !== 1) return;
+  if(currentView.type === 'room'){
+    ws.send(JSON.stringify({type:'message', channel: currentView.id, voice_id: j.image_id, voice_secs: secs}));
+  } else if(currentView.type === 'dm'){
+    ws.send(JSON.stringify({type:'dm', to: currentView.username, voice_id: j.image_id, voice_secs: secs}));
+  }
+  vibrate(30);
+}
+
 function toggleRoomEdit(){
   const box = $('room-settings');
   box.style.display = box.style.display === 'none' ? 'block' : 'none';
